@@ -3,6 +3,9 @@
 
   Este trabalho de conclusão de curso está sendo desenvolvido por Miguel dos Santos, Luan Seta e Isabela Mageste. Nosso objetivo consiste em criar um jogo envolvente que mistura ação e elementos de RPG, ambientado no cenário de uma escola.
 
+### Trailer
+  https://www.youtube.com/watch?v=B6DQHnqhA6U
+
 ### Temática 
   A título do TCC é: Dificuldades Do Desenvolvimento De Jogos Indie No Brasil, e a temática é baseada em relatar o processo de criar um jogo digital com um orçamento limitado no Brasil.
 
