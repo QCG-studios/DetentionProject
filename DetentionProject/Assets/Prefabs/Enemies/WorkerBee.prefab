@@ -10,11 +10,11 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: 1341316163867588185, guid: 3a0f0f81ded84c14189a1f0858094cdd, type: 3}
       propertyPath: m_Name
-      value: GreenSlime Variant
+      value: WorkerBee
       objectReference: {fileID: 0}
     - target: {fileID: 1341316163867588185, guid: 3a0f0f81ded84c14189a1f0858094cdd, type: 3}
       propertyPath: m_IsActive
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 1672961248543659522, guid: 3a0f0f81ded84c14189a1f0858094cdd, type: 3}
       propertyPath: m_Name
@@ -74,11 +74,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6281601463277111297, guid: 3a0f0f81ded84c14189a1f0858094cdd, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 14.338722
+      value: -10.296845
       objectReference: {fileID: 0}
     - target: {fileID: 6281601463277111297, guid: 3a0f0f81ded84c14189a1f0858094cdd, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 15.527195
+      value: 14.917475
       objectReference: {fileID: 0}
     - target: {fileID: 6281601463277111297, guid: 3a0f0f81ded84c14189a1f0858094cdd, type: 3}
       propertyPath: m_LocalRotation.x
@@ -95,7 +95,7 @@ PrefabInstance:
     - target: {fileID: 6354760548637063747, guid: 3a0f0f81ded84c14189a1f0858094cdd, type: 3}
       propertyPath: m_Controller
       value: 
-      objectReference: {fileID: 22100000, guid: af7e99fbc2475d54a88dcd120dfd93ca, type: 2}
+      objectReference: {fileID: 22100000, guid: d0439259598fd4e4c8f763410c9dc3b8, type: 2}
     - target: {fileID: 6418178343076246755, guid: 3a0f0f81ded84c14189a1f0858094cdd, type: 3}
       propertyPath: m_Speed
       value: 6
@@ -135,7 +135,7 @@ PrefabInstance:
     - target: {fileID: 8775424354190076658, guid: 3a0f0f81ded84c14189a1f0858094cdd, type: 3}
       propertyPath: m_Sprite
       value: 
-      objectReference: {fileID: 780587987, guid: 09913d1403fb24241a44616f02d617cd, type: 3}
+      objectReference: {fileID: -1268241929, guid: 02ed6994fb7abd846898c0b92f354f8d, type: 3}
     - target: {fileID: 8775424354190076658, guid: 3a0f0f81ded84c14189a1f0858094cdd, type: 3}
       propertyPath: m_WasSpriteAssigned
       value: 1

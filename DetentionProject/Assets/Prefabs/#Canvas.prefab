@@ -187,8 +187,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 545.1, y: 454.35}
-  m_SizeDelta: {x: 576.792, y: 56.911}
+  m_AnchoredPosition: {x: 379.06006, y: 457.44385}
+  m_SizeDelta: {x: 908.872, y: 50.723}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &3559299775780049066
 CanvasRenderer:
@@ -218,7 +218,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Derrote o Diretor
+  m_text: Encontre Laura Sabelo e fale com ela.
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
   m_sharedMaterial: {fileID: -2961052239318987651, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
@@ -2893,7 +2893,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: '3
+  m_text: '1
 
 '
   m_isRightToLeft: 0
