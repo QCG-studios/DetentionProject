@@ -79,6 +79,16 @@ public class AutoTest : MonoBehaviour
         while (SceneManager.GetActiveScene().name != scene.ToString() && t < 30f) { t += Time.unscaledDeltaTime; yield return null; }
         yield return Wait(1.5f);
         Log($"Cena carregada: {SceneManager.GetActiveScene().name}");
+        int agents = 0, onMesh = 0;
+        foreach (UnityEngine.AI.NavMeshAgent a in FindObjectsOfType<UnityEngine.AI.NavMeshAgent>())
+        {
+            agents++;
+            if (a.isOnNavMesh) onMesh++; else Log($"   agente fora do NavMesh: {a.name} {a.transform.position} enabled={a.enabled}");
+        }
+        Log($"   NavMesh: {agents} agentes, {onMesh} na malha, vértices={UnityEngine.AI.NavMesh.CalculateTriangulation().vertices.Length}");
+        foreach (MapTransition m in FindObjectsOfType<MapTransition>(true))
+            Log($"   transição {m.name} -> {m.Destination} ativa={m.isActiveAndEnabled} pos={m.transform.position}");
+        Log($"   pedras: {FindObjectsOfType<PushableRocks>(true).Length}");
     }
 
     private GameObject Player => GameObject.FindGameObjectWithTag("Player");
@@ -194,15 +204,19 @@ public class AutoTest : MonoBehaviour
         for (int i = 0; i < 30 && sword != null && !GameProgress.HasSword; i++)
         {
             Teleport(sword.transform.position);
-            if (GameUI.Instance.IsDialogueOpen) yield return Press(Key.E);
             yield return Wait(0.5f);
         }
         Log("Pegou a espada: " + GameProgress.HasSword);
-        yield return Shot("espada_pega");
+        yield return Wait(1.6f);
+        Log("Tutorial da espada aberto: " + GameUI.Instance.IsTutorialOpen);
+        yield return Shot("tutorial_espada");
+        yield return AdvanceAll();
+        Log("Tutorial da espada fechou: " + !AnyModal);
 
         // Volta para a Alice: slimes
         yield return LoadScene(Loader.Scene.FirstFloor, 6);
         foreach (QuestGiver g in FindObjectsOfType<QuestGiver>()) if (g.npc == QuestNpc.Alice) alice = g;
+        LogMarkers();
         if (alice != null) Teleport(alice.transform.position + new Vector3(0, -1.3f, 0));
         yield return Wait(0.8f);
         yield return Press(Key.E);
@@ -213,36 +227,86 @@ public class AutoTest : MonoBehaviour
         yield return Shot("slimes_surgindo");
         yield return Wait(1.5f);
         yield return Shot("slimes");
-        {
-            var bf0 = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-            var hp0 = typeof(EnemyLife).GetField("currentHealth", bf0);
-            QuestSlimeMarker one = FindObjectOfType<QuestSlimeMarker>();
-            EnemyLife l0 = one != null ? one.GetComponent<EnemyLife>() : null;
-            if (l0 != null)
-            {
-                object before = hp0.GetValue(l0);
-                l0.TakeDamage(1, Vector2.zero);
-                object after = hp0.GetValue(l0);
-                yield return Wait(1.2f);
-                Log($"golpe unico no slime {l0.name} id={l0.GetInstanceID()}: {before} -> {after} -> (1,2s) {(l0 != null ? hp0.GetValue(l0) : "destruido")}");
-            }
-        }
+
+        // ---- NavMesh: os slimes andam por caminho de verdade? ----
         QuestSlimeMarker[] slimes = FindObjectsOfType<QuestSlimeMarker>();
         Log("Slimes da Alice: " + slimes.Length);
-        var hpField = typeof(EnemyLife).GetField("currentHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        if (alice != null) Teleport(alice.transform.position + new Vector3(0, -1.3f, 0));
+        var starts = new Dictionary<QuestSlimeMarker, Vector3>();
         foreach (QuestSlimeMarker s in slimes)
+        {
+            UnityEngine.AI.NavMeshAgent ag = s.GetComponent<UnityEngine.AI.NavMeshAgent>();
+            starts[s] = s.transform.position;
+            Log($"slime {s.name}: agent={(ag != null)} enabled={(ag != null && ag.enabled)} onNavMesh={(ag != null && ag.isOnNavMesh)} pos={s.transform.position}");
+        }
+        for (int i = 0; i < 6; i++) { HealPlayer(); yield return Wait(0.4f); }
+        foreach (QuestSlimeMarker s in slimes)
+        {
+            if (s == null) continue;
+            UnityEngine.AI.NavMeshAgent ag = s.GetComponent<UnityEngine.AI.NavMeshAgent>();
+            string path = ag != null && ag.isOnNavMesh ? $"status={ag.pathStatus} cantos={ag.path.corners.Length} dest={ag.destination} vel={ag.velocity.magnitude:0.00}" : "-";
+            Log($"slime {s.name} andou {Vector3.Distance(starts[s], s.transform.position):0.00} em 2,4s; dist ao player={Vector3.Distance(s.transform.position, Player.transform.position):0.00}; {path}");
+        }
+        yield return Shot("slimes_perseguindo");
+
+        // ---- Golpe: avanço, trava do movimento, atração, knockback, hitstop ----
+        var hpField = typeof(EnemyLife).GetField("currentHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        QuestSlimeMarker target = null;
+        foreach (QuestSlimeMarker s in FindObjectsOfType<QuestSlimeMarker>()) { target = s; break; }
+        if (target != null)
+        {
+            PlayerMovement mv = Player.GetComponent<PlayerMovement>();
+            Vector3 sp = target.transform.position;
+            Teleport(sp + new Vector3(-1.4f, 0.2f, 0));
+            yield return Wait(0.05f);
+            Vector3 p0 = Player.transform.position;
+            Vector3 s0 = target.transform.position;
+            EnemyLife tl = target.GetComponent<EnemyLife>();
+            object hp0 = tl != null ? hpField.GetValue(tl) : "-";
+            // Mira um pouco acima do slime (o ímã tem que corrigir) e segura "S" (andar para baixo) durante o golpe
+            yield return MouseAt(s0 + new Vector3(0, 0.6f, 0), false);
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(Key.S));
+            yield return null;
+            yield return MouseAt(s0 + new Vector3(0, 0.6f, 0), true);
+            float minScale = 1f; int lockedFrames = 0;
+            Vector3 pLunge = p0, pEnd = p0;
+            float t0 = Time.realtimeSinceStartup;
+            bool released = false;
+            Rigidbody2D srb = target.GetComponent<Rigidbody2D>();
+            UnityEngine.AI.NavMeshAgent sag = target.GetComponent<UnityEngine.AI.NavMeshAgent>();
+            Log($"slime alvo: rb={(srb != null ? srb.bodyType.ToString() : "-")} agent.updatePosition={(sag != null && sag.updatePosition)}");
+            Vector3 lastS = target.transform.position;
+            int frame = 0;
+            while (Time.realtimeSinceStartup - t0 < 0.45f)
+            {
+                if (target != null)
+                {
+                    Vector3 now = target.transform.position;
+                    if ((now - lastS).magnitude > 0.3f)
+                        Log($"   quadro {frame}: slime pulou {(now - lastS).magnitude:0.00} ({lastS} -> {now}) rbVel={(srb != null ? srb.velocity.magnitude : 0):0.0} agentVel={(sag != null ? sag.velocity.magnitude : 0):0.0} timeScale={Time.timeScale}");
+                    lastS = now;
+                }
+                frame++;
+                if (!released && Time.realtimeSinceStartup - t0 > 0.05f) { yield return MouseAt(s0 + new Vector3(0, 0.6f, 0), false); released = true; }
+                minScale = Mathf.Min(minScale, Time.timeScale);
+                if (mv.lockedByAttack) { lockedFrames++; pEnd = Player.transform.position; }
+                if (Time.realtimeSinceStartup - t0 < 0.15f) pLunge = Player.transform.position;
+                yield return null;
+            }
+            Vector3 pAfter = Player.transform.position;
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
+            yield return null;
+            Log($"GOLPE: avanço={Vector3.Distance(p0, pLunge):0.00} (dir {(pLunge - p0).normalized}) | quadros travado={lockedFrames} | deslocamento em Y segurando S durante a trava={(pEnd.y - pLunge.y):0.00} | depois da trava={(pAfter.y - pEnd.y):0.00}");
+            Log($"GOLPE: slime vida {hp0} -> {(tl != null ? hpField.GetValue(tl) : "morto")} | knockback={(target != null ? Vector3.Distance(s0, target.transform.position).ToString("0.00") : "-")} | menor timeScale (hitstop)={minScale}");
+            yield return Shot("golpe_depois");
+        }
+
+        foreach (QuestSlimeMarker s in FindObjectsOfType<QuestSlimeMarker>())
         {
             if (s == null) continue;
             EnemyLife life = s.GetComponent<EnemyLife>();
             if (life == null) life = s.GetComponentInChildren<EnemyLife>();
-            var bf = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-            Log($"slime {s.name}: EnemyLife={(life != null ? life.GetType().Name : "null")} vida={(life != null ? hpField.GetValue(life) : "-")} timeScale={Time.timeScale} canTake={(life != null ? typeof(EnemyLife).GetField("canTakeDamage", bf).GetValue(life) : "-")} flashing={(life != null ? typeof(EnemyLife).GetField("isFlashing", bf).GetValue(life) : "-")} enabled={(life != null && life.isActiveAndEnabled)}");
             for (int i = 0; i < 25 && life != null; i++) { life.TakeDamage(1, Vector2.zero); HealPlayer(); yield return Wait(0.8f); }
-        }
-        foreach (QuestSlimeMarker s in FindObjectsOfType<QuestSlimeMarker>())
-        {
-            EnemyLife life = s.GetComponentInChildren<EnemyLife>();
-            Log($"depois: slime {s.name} vida={(life != null ? hpField.GetValue(life) : "-")}");
         }
         yield return Wait(1f);
         Log("aliceStep depois dos slimes = " + GameProgress.Data.aliceStep);
@@ -252,22 +316,25 @@ public class AutoTest : MonoBehaviour
         yield return Wait(0.4f);
         yield return AdvanceDialogue();
         Log("aliceStep final = " + GameProgress.Data.aliceStep);
+        LogMarkers();
 
-        // HUD com café e amuleto, carteira
-        KeyItems.Grant(KeyItem.Coffee, false);
-        KeyItems.Grant(KeyItem.Amulet);
-        yield return Wait(1f);
-        yield return Shot("hud_cafe_amuleto_aviso");
+        // ---- Cutscene do café + tutorial (origem: Alice) ----
+        KeyItems.Grant(KeyItem.Coffee, alice != null ? alice.transform.position : Player.transform.position);
+        yield return Wait(2.2f);
+        yield return Shot("cutscene_cafe");
+        yield return AdvanceUntilTutorial();
+        yield return Wait(1.2f);
+        yield return Shot("tutorial_cafe");
+        yield return AdvanceAll();
+        Log("Café: cutscene+tutorial terminaram: " + !AnyModal + " cargas=" + GameProgress.Data.coffeeCharges);
+
         GameUI.Instance.OpenWallet();
         yield return Wait(0.5f);
         yield return Shot("carteira");
-        yield return Press(Key.RightArrow);
-        yield return Wait(0.3f);
-        yield return Shot("carteira_cafe");
         GameUI.Instance.CloseWallet();
         yield return Wait(0.5f);
 
-        // Beber café
+        // Beber café (sem caneca na cabeça)
         PlayerLife pl = Player.GetComponent<PlayerLife>();
         pl.TakeDamage(4, Vector2.zero);
         yield return Wait(0.6f);
@@ -277,72 +344,254 @@ public class AutoTest : MonoBehaviour
         yield return Wait(1.2f);
         Log($"Vida depois do café: {pl.CurrentHealth}/{pl.MaxHealth}, cargas {GameProgress.Data.coffeeCharges}");
 
-        // Cafeteira
+        // Cafeteira do corredor + flash do dano
+        yield return CheckCafeteria("primeiro_andar");
         Cafeteria caf = FindObjectOfType<Cafeteria>();
-        Log("Cafeteira no corredor: " + (caf != null) + (caf != null ? " pos=" + caf.transform.position : ""));
         if (caf != null)
         {
-            Teleport(caf.transform.position + new Vector3(0, -0.9f, 0));
-            yield return Wait(0.8f);
-            yield return Shot("cafeteira_prompt");
             yield return Press(Key.E);
             yield return Wait(2.8f);
-            yield return Shot("cafeteira_descansou");
             Log($"Checkpoint: {GameProgress.Data.hasCheckpoint} {GameProgress.Data.checkpointScene}");
+            SpriteRenderer psr = Player.GetComponent<SpriteRenderer>();
+            bool shares = false;
+            foreach (SpriteRenderer r in caf.GetComponentsInChildren<SpriteRenderer>(true)) if (psr != null && r.sharedMaterial == psr.sharedMaterial) shares = true;
+            pl = Player.GetComponent<PlayerLife>();
+            pl.TakeDamage(1, Vector2.zero);
+            yield return null;
+            float ms = 1f;
+            for (int i = 0; i < 6; i++) { ms = Mathf.Min(ms, Time.timeScale); yield return null; }
+            yield return Shot("cafeteira_player_apanhando");
+            Log($"Cafeteira usa o material do player: {shares} | hitstop ao apanhar: menor timeScale={ms}");
+            HealPlayer();
         }
 
         // Morte
         pl = Player.GetComponent<PlayerLife>();
         pl.TakeDamage(100, Vector2.zero);
-        yield return Wait(1.2f);
-        yield return Shot("morrendo");
-        yield return Wait(6f);
+        yield return Wait(7f);
         pl = Player != null ? Player.GetComponent<PlayerLife>() : null;
-        Rigidbody2D rb = Player != null ? Player.GetComponent<Rigidbody2D>() : null;
-        Log($"Depois de morrer: cena={SceneManager.GetActiveScene().name} vivo={(pl != null && !pl.IsDead)} vida={(pl != null ? pl.CurrentHealth : -1)} corpo={(rb != null ? rb.bodyType.ToString() : "?")}");
-        yield return Shot("depois_da_morte");
+        Log($"Depois de morrer: cena={SceneManager.GetActiveScene().name} vivo={(pl != null && !pl.IsDead)}");
 
-        // Campus Leste: Laura, Ronalda, cafeteira
+        // ---- Campus Leste: Laura, Ronalda, cafeteira ----
         yield return LoadScene(Loader.Scene.EastCampus, 1);
+        LogMarkers();
         QuestGiver laura = null;
         foreach (QuestGiver g in FindObjectsOfType<QuestGiver>()) if (g.npc == QuestNpc.Laura) laura = g;
         if (laura != null) Teleport(laura.transform.position + new Vector3(0, -1.3f, 0));
         yield return Wait(1f);
-        yield return Shot("campus_leste_laura");
+        yield return Shot("laura_ronalda_marcadores");
         yield return Press(Key.E);
         yield return Wait(0.5f);
-        Log("Diálogo da Laura aberto: " + GameUI.Instance.IsDialogueOpen);
         yield return Shot("laura_dialogo");
         yield return AdvanceDialogue();
-        yield return Wait(0.5f);
         Log("Laura quest = " + GameProgress.Data.lauraQuest);
 
-        // Chefe: Abelha Rainha
+        // Ronalda: piscando?
+        int ronaldas = 0;
+        GameObject ronalda = null;
+        foreach (GameObject root in SceneManager.GetActiveScene().GetRootGameObjects())
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                if (t.name.StartsWith("Ronalda") && t.parent == null) { ronaldas++; ronalda = t.gameObject; }
+        Log("Ronaldas na cena: " + ronaldas);
+        if (ronalda != null)
+        {
+            Teleport(ronalda.transform.position + new Vector3(0, -1.6f, 0));
+            yield return Wait(1f);
+            SpriteRenderer[] rs = ronalda.GetComponentsInChildren<SpriteRenderer>(true);
+            var states = new HashSet<string>();
+            for (int f = 0; f < 40; f++)
+            {
+                var sb = new StringBuilder();
+                foreach (SpriteRenderer r in rs)
+                    sb.Append($"{r.name}:{(r.enabled && r.gameObject.activeInHierarchy ? "on" : "off")}/{(r.sprite != null ? r.sprite.name : "null")}/{r.sortingLayerName}#{r.sortingOrder}/a{r.color.a:0.0}; ");
+                states.Add(sb.ToString());
+                yield return null;
+            }
+            Log($"Ronalda: {rs.Length} renderers, {states.Count} estados distintos em 40 quadros:");
+            foreach (string s in states) Log("   " + s);
+            // Outros sprites/tilemaps no mesmo lugar e na mesma ordem
+            if (rs.Length > 0)
+            {
+                SpriteRenderer main = rs[0];
+                foreach (Renderer other in FindObjectsOfType<Renderer>())
+                {
+                    if (other.transform.IsChildOf(ronalda.transform)) continue;
+                    if (other.sortingLayerID != main.sortingLayerID || other.sortingOrder != main.sortingOrder) continue;
+                    if (other is UnityEngine.Tilemaps.TilemapRenderer || other.bounds.Intersects(main.bounds))
+                        Log($"   mesma camada/ordem: {other.name} ({other.GetType().Name})");
+                }
+            }
+            yield return Shot("ronalda_a");
+            yield return Wait(0.1f);
+            yield return Shot("ronalda_b");
+        }
+        yield return CheckCafeteria("campus_leste");
+
+        // ---- Caverna: cafeteira e pedras ----
+        yield return LoadScene(Loader.Scene.Cave, 1);
+        yield return CheckCafeteria("caverna");
+        yield return CheckRocks("caverna", false);
+
+        yield return LoadScene(Loader.Scene.PinkForest, 2);
+        yield return CheckCafeteria("floresta_rosa");
+
+        yield return LoadScene(Loader.Scene.UndergroundDungeon, 1);
+        yield return CheckCafeteria("subsolo");
+
+        // ---- Campus Oeste: Bruno, amuleto, bola de fogo, pedras ----
+        yield return LoadScene(Loader.Scene.WestCampus, 1);
+        LogMarkers();
+        yield return CheckCafeteria("campus_oeste");
+        QuestGiver bruno = null;
+        foreach (QuestGiver g in FindObjectsOfType<QuestGiver>()) if (g.npc == QuestNpc.Bruno) bruno = g;
+        Log("Bruno encontrado: " + (bruno != null));
+        if (bruno != null)
+        {
+            Teleport(bruno.transform.position + new Vector3(0, -1.3f, 0));
+            yield return Wait(1f);
+            yield return Shot("bruno_marcador");
+            yield return Press(Key.E);
+            yield return Wait(0.5f);
+            yield return AdvanceDialogue();
+            yield return Wait(1.6f);
+            yield return Shot("cutscene_amuleto_subindo");
+            yield return Wait(0.6f);
+            yield return Shot("cutscene_amuleto_texto");
+            yield return AdvanceUntilTutorial();
+            yield return Wait(1.3f);
+            yield return Shot("tutorial_fogo");
+            yield return AdvanceAll();
+            Log("Amuleto: " + GameProgress.Data.hasAmulet + " | modal fechado: " + !AnyModal);
+            LogMarkers();
+            yield return Wait(1f);
+            yield return Shot("hud_foguinho_pronto");
+            yield return Press(Key.X);
+            yield return Wait(3f);
+            Log($"Cooldown da bola de fogo: {PlayerUltimate.CooldownRemaining:0.0}/{PlayerUltimate.CooldownDuration:0.0}s");
+            yield return Shot("hud_foguinho_cooldown");
+        }
+        yield return CheckRocks("campus_oeste", true);
+
+        // ---- Chefe: Abelha Rainha ----
         yield return LoadScene(Loader.Scene.QueenBeeBattle, 1);
         GameObject queen = FindByName("QueenBee");
         if (queen != null) Teleport(queen.transform.position + new Vector3(0, -6f, 0));
         yield return Wait(4f);
-        yield return Shot("chefe_rainha");
+        yield return Shot("chefe_rainha_barra");
         BossLife boss = queen != null ? queen.GetComponent<BossLife>() : null;
-        if (boss != null)
-        {
-            var hpb = typeof(EnemyLife).GetField("currentHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            object b0 = hpb.GetValue(boss);
-            boss.TakeDamage(1, Vector2.zero);
-            Log($"golpe unico na Rainha: {b0} -> {hpb.GetValue(boss)} invulneravel={queen.GetComponent<BossController>().IsInvulnerable} ativa={queen.activeInHierarchy} morta={boss.IsDead}");
-        }
-        Log("BossLife na rainha: " + (boss != null) + " luta começou: " + (queen != null && queen.GetComponent<BossController>() != null && queen.GetComponent<BossController>().FightStarted));
-        for (int i = 0; i < 22 && boss != null && !boss.IsDead; i++) { boss.TakeDamage(1, Vector2.zero); HealPlayer(); yield return Wait(0.8f); }
-        yield return Wait(2f);
-        if (boss != null) Log($"Rainha: vida={hpField.GetValue(boss)} timeScale={Time.timeScale} ativa={boss.gameObject.activeInHierarchy}");
-        yield return Shot("chefe_fase2");
-        for (int i = 0; i < 40 && boss != null && !boss.IsDead; i++) { boss.TakeDamage(1, Vector2.zero); HealPlayer(); yield return Wait(0.8f); }
-        yield return Wait(3f);
-        yield return Shot("chefe_derrotado");
-        Log("Rainha derrotada: " + GameProgress.Data.queenBeeDefeated + " coroa=" + GameProgress.Data.hasHoneyCrown);
+        for (int i = 0; i < 70 && boss != null && !boss.IsDead; i++) { boss.TakeDamage(1, Vector2.zero); HealPlayer(); yield return Wait(0.8f); }
+        yield return Wait(2.4f);
+        yield return Shot("cutscene_coroa");
+        yield return Wait(0.8f);
+        yield return Shot("cutscene_coroa_texto");
+        yield return AdvanceAll();
+        Log("Rainha derrotada: " + GameProgress.Data.queenBeeDefeated + " coroa=" + GameProgress.Data.hasHoneyCrown + " modal fechado=" + !AnyModal);
 
-        Log($"FIM. Erros/exceções no log: {errors}");
+        Log($"FIM. Erros/exceções no log: {errors} | avisos de NavMesh: {navWarnings}");
         yield return Wait(1f);
         Application.Quit();
+    }
+
+    // ===================== auxiliares =====================
+    private int navWarnings;
+
+    private void OnEnable()
+    {
+        Application.logMessageReceived += (msg, stack, type) =>
+        {
+            if (type == LogType.Warning && (msg.Contains("agent") || msg.Contains("NavMesh") || msg.Contains("SetDestination")))
+            {
+                navWarnings++;
+                if (navWarnings < 15) log.AppendLine("[NavWarning] " + msg);
+            }
+        };
+    }
+
+    private bool AnyModal => GameUI.Instance.IsDialogueOpen || GameUI.Instance.IsTutorialOpen || ItemCutscene.IsPlaying;
+
+    private IEnumerator AdvanceAll(int max = 80)
+    {
+        for (int i = 0; i < max && AnyModal; i++)
+        {
+            yield return Press(Key.E);
+            yield return Wait(0.25f);
+        }
+    }
+
+    // Avança a caixa da cutscene até o tutorial abrir (sem fechar o tutorial)
+    private IEnumerator AdvanceUntilTutorial(int max = 60)
+    {
+        for (int i = 0; i < max && AnyModal && !GameUI.Instance.IsTutorialOpen; i++)
+        {
+            if (GameUI.Instance.IsDialogueOpen) yield return Press(Key.E);
+            yield return Wait(0.25f);
+        }
+    }
+
+    private IEnumerator MouseAt(Vector3 world, bool down)
+    {
+        Camera cam = Camera.main;
+        Vector2 screen = cam != null ? (Vector2)cam.WorldToScreenPoint(world) : Vector2.zero;
+        InputSystem.QueueStateEvent(Mouse.current, new MouseState { position = screen, buttons = (ushort)(down ? 1 : 0) });
+        yield return null;
+    }
+
+    private void LogMarkers()
+    {
+        foreach (QuestMarker m in FindObjectsOfType<QuestMarker>())
+        {
+            Transform icon = m.transform.Find("QuestMarker");
+            SpriteRenderer r = icon != null ? icon.GetComponent<SpriteRenderer>() : null;
+            Log($"Marcador {m.npc}: visível={(r != null && r.enabled)}");
+        }
+    }
+
+    private IEnumerator CheckCafeteria(string label)
+    {
+        Cafeteria caf = FindObjectOfType<Cafeteria>();
+        Log($"Cafeteira {label}: {(caf != null ? caf.transform.position.ToString() : "NENHUMA")}");
+        if (caf == null) yield break;
+        Teleport(caf.transform.position + new Vector3(0, -1.0f, 0));
+        yield return Wait(1f);
+        yield return Shot("cafeteira_" + label);
+    }
+
+    private IEnumerator CheckRocks(string label, bool push)
+    {
+        PushableRocks rocks = FindObjectOfType<PushableRocks>();
+        Log($"Pedras {label}: {(rocks != null ? rocks.transform.childCount + " objetos" : "NENHUMA")}");
+        if (rocks == null) yield break;
+        BoxCollider2D box = rocks.GetComponent<BoxCollider2D>();
+        Bounds b = box.bounds;
+
+        // Lado de dentro da cena: o ponto de spawn mais perto
+        Vector3 inside = Player.transform.position;
+        Vector2 dir = ((Vector2)(inside - b.center)).normalized;
+        if (Mathf.Abs(dir.x) > Mathf.Abs(dir.y)) dir = new Vector2(Mathf.Sign(dir.x), 0); else dir = new Vector2(0, Mathf.Sign(dir.y));
+        float ext = dir.x != 0 ? b.extents.x : b.extents.y;
+        Vector3 start = b.center + (Vector3)(dir * (ext + 0.9f));
+        Teleport(start);
+        yield return Wait(0.3f);
+        Key toward = dir.x > 0 ? Key.A : dir.x < 0 ? Key.D : dir.y > 0 ? Key.S : Key.W;
+        InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(toward));
+        yield return Wait(1.5f);
+        InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
+        yield return Wait(0.3f);
+        string scene = SceneManager.GetActiveScene().name;
+        bool passed = Player != null && box != null && (Vector2.Dot((Vector2)(Player.transform.position - b.center), dir) < 0);
+        Log($"Pedras {label}: andou {(Player.transform.position - start).magnitude:0.00} em direção a elas; atravessou={passed}; cena={scene}");
+        yield return Shot("pedras_" + label + "_bloqueando");
+        if (!push) yield break;
+
+        KeyItems.Grant(KeyItem.GolemCore, false);
+        Teleport(b.center + (Vector3)(dir * (ext + 0.6f)));
+        yield return Wait(0.6f);
+        yield return Shot("pedras_" + label + "_prompt");
+        yield return Press(Key.E);
+        yield return Wait(0.5f);
+        yield return Shot("pedras_" + label + "_empurrando");
+        yield return Wait(1.6f);
+        Log($"Pedras {label} empurradas: {GameProgress.Data.IsRockPushed("west")} | objeto ainda existe: {rocks != null}");
+        yield return Shot("pedras_" + label + "_depois");
     }
 }

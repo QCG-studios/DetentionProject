@@ -25,6 +25,19 @@ public class PlayerMovement : MonoBehaviour
     /// <summary>Redução temporária de velocidade ao usar itens (beber café).</summary>
     [HideInInspector] public float itemSpeedFactor = 1f;
 
+    /// <summary>Durante o golpe da espada o player não anda (só o avanço do ataque o move).</summary>
+    [HideInInspector] public bool lockedByAttack;
+    private Vector2 lungeVelocity;
+    private float lungeTimeLeft;
+
+    /// <summary>Avanço curto do golpe: percorre "distance" na direção em "duration" segundos.</summary>
+    public void StartLunge(Vector2 direction, float distance, float duration)
+    {
+        if (duration <= 0f || distance <= 0f) { lungeTimeLeft = 0f; return; }
+        lungeVelocity = direction.normalized * (distance / duration);
+        lungeTimeLeft = duration;
+    }
+
     /// <summary>Última direção em que o player andou (mira do controle sem analógico direito).</summary>
     public Vector2 LastDirection => _lastDir;
     private Vector2 _playerDir;
@@ -114,6 +127,19 @@ public class PlayerMovement : MonoBehaviour
         // Morto (corpo estático): não tenta mover
         if (_playerRigidBody.bodyType != RigidbodyType2D.Dynamic) return;
 
+        if (lockedByAttack)
+        {
+            // Golpe: sem controle de movimento; só o avanço do ataque
+            if (lungeTimeLeft > 0f)
+            {
+                _playerRigidBody.MovePosition(_playerRigidBody.position + lungeVelocity * Time.fixedDeltaTime);
+                lungeTimeLeft -= Time.fixedDeltaTime;
+            }
+            _playerAnimator.SetFloat(_horizontal, 0f);
+            _playerAnimator.SetFloat(_vertical, 0f);
+            return;
+        }
+
         Flip();
 
         if (!_isDodging)
@@ -135,7 +161,7 @@ public class PlayerMovement : MonoBehaviour
     private void Flip()
     {
         // Durante o golpe o player fica virado para onde atacou (senão a hitbox espelha no meio do golpe)
-        if (attackSpeedFactor < 1f) return;
+        if (attackSpeedFactor < 1f || lockedByAttack) return;
 
         if (_playerDir.x > 0)
         {

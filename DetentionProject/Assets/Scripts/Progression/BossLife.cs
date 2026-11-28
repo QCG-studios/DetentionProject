@@ -116,7 +116,7 @@ public class BossLife : EnemyLife
         if (_collider != null) _collider.enabled = false;
 
         GameUI.Instance.ShowMessage($"{GameProgress.BossDisplayName(bossId)} foi derrotado!", 3f);
-        GameUI.Instance.StartCoroutine(RewardAfterDelay(GameProgress.BossReward(bossId)));
+        GameUI.Instance.StartCoroutine(RewardAfterDelay(GameProgress.BossReward(bossId), transform.position));
 
         if (endsGameOnDeath)
             GameUI.Instance.StartCoroutine(EndingAfterDelay());
@@ -125,15 +125,17 @@ public class BossLife : EnemyLife
     }
 
     /// <summary>O item do chefe aparece depois que ele some (momento de obtenção).</summary>
-    private static IEnumerator RewardAfterDelay(KeyItem reward)
+    private static IEnumerator RewardAfterDelay(KeyItem reward, Vector3 from)
     {
         yield return new WaitForSeconds(1.6f);
-        KeyItems.Grant(reward);
+        KeyItems.Grant(reward, from);
     }
 
     private static IEnumerator EndingAfterDelay()
     {
-        yield return new WaitForSeconds(5f); // tempo para ler a mensagem do Crânio de Dragão
+        yield return new WaitForSeconds(2f);
+        while (ItemCutscene.IsPlaying) yield return null; // cutscene do Crânio de Dragão
+        yield return new WaitForSeconds(1f);
         yield return GameUI.Instance.PlayEnding();
     }
 

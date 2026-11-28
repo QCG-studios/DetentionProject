@@ -28,3 +28,7 @@ MonoBehaviour:
   drinkSound: {fileID: 8300000, guid: ba39bf8baf6d13046889b2d64822381a, type: 3}
   healSound: {fileID: 8300000, guid: cfce0cea076109f478783201b2a9f57f, type: 3}
   restSound: {fileID: 8300000, guid: 7a9de5c4d998126449cf964a6b27a8b0, type: 3}
+  keyAttack: {fileID: 21300000, guid: 67f1e916b0af81e498506dbe91ea713e, type: 3}
+  keyUseItem: {fileID: 21300000, guid: 763c3249060939b41b3b4043afb2f0b2, type: 3}
+  keyUltimate: {fileID: 21300000, guid: d9e9f0ea667c9b143b8bbb6eacef2e19, type: 3}
+  keyInteract: {fileID: 21300000, guid: f689bb50c34a9ea46a114e7cffbfbf2c, type: 3}

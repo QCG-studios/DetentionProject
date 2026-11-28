@@ -44,7 +44,7 @@ public static class KeyItems
         { KeyItem.Coffee, new Info { name = "Caneca de Café", description = "O santo suco dos estudantes, te permite lutar mais um pouco quando as coisas ficam difíceis.",
             effect = "Recupera vida. As cargas voltam ao descansar numa cafeteira.", whereHint = "Talvez alguém no campus precise de ajuda.",
             spriteSheet = "Sprites/Items/Items", rawRect = new Rect(20, 162, 10, 11) } },
-        { KeyItem.CandyBag, new Info { name = "Saco de Balas", description = "O saco de balas da Laura. Ainda tem umas balas grudadas de gosma.",
+        { KeyItem.CandyBag, new Info { name = "Pão de Queijo", description = "O pão de queijo da Laura. Ainda está quentinho... e um pouco grudento de gosma.",
             effect = "Item de missão.", whereHint = "Algo se perdeu numa caverna...",
             spriteSheet = "Sprites/Items/item_icons", rawRect = new Rect(48, 145, 15, 14) } },
         { KeyItem.Pudim, new Info { name = "Prato de Pudim", description = "Uma sobremesa lendária.",
@@ -106,12 +106,20 @@ public static class KeyItems
         return false;
     }
 
-    /// <summary>Item já passou pela mão do player (ex.: saco de balas entregue).</summary>
+    /// <summary>Item já passou pela mão do player (ex.: pão de queijo entregue).</summary>
     public static bool WasDelivered(KeyItem item) =>
         item == KeyItem.CandyBag && GameProgress.Data.lauraQuest == QuestState.Done;
 
     /// <summary>Dá o item ao player e mostra o aviso de item novo.</summary>
-    public static void Grant(KeyItem item, bool showPopup = true)
+    /// <summary>Itens principais ganham cutscene de obtenção (com tutorial da mecânica, se houver).</summary>
+    public static bool HasCutscene(KeyItem item) =>
+        item == KeyItem.Coffee || item == KeyItem.Amulet || item == KeyItem.Pudim ||
+        item == KeyItem.GolemCore || item == KeyItem.HoneyCrown || item == KeyItem.DragonSkull;
+
+    public static void Grant(KeyItem item, bool showPopup = true) => Grant(item, null, showPopup);
+
+    /// <summary>Dá o item. "source" é de onde ele sai na cutscene (chefe derrotado, NPC).</summary>
+    public static void Grant(KeyItem item, Vector3? source, bool showPopup = true)
     {
         ProgressData d = GameProgress.Data;
         switch (item)
@@ -130,22 +138,29 @@ public static class KeyItems
         }
         GameProgress.Save();
 
-        if (showPopup)
+        if (!showPopup) return;
+
+        if (HasCutscene(item))
         {
-            // Mensagem simples (sem caixa de item novo); itens usáveis dizem como usar
-            Info info = infos[item];
-            string message = $"Você obteve: {info.name}";
-            if (item == KeyItem.Sword)
-                message += GamepadSupport.Prompt(
-                    "\nClique com o botão esquerdo para atacar. A espada mira no mouse.",
-                    "\nAperte RB para atacar. Mire com o analógico direito.");
-            else if (item == KeyItem.Coffee)
-                message += $"\nAperte {GamepadSupport.UseItemKey} para beber e recuperar vida.";
-            else if (item == KeyItem.Amulet)
-                message += $"\nAperte {GamepadSupport.Prompt("X", "RT")} para lançar uma bola de fogo.";
-            else
-                message += "\n" + info.effect;
-            GameUI.Instance.ShowMessage(message, 4.5f);
+            Vector3 from = source ?? PlayerPosition();
+            ItemCutscene.Play(item, from);
+            return;
         }
+
+        if (item == KeyItem.Sword)
+        {
+            // A espada já tem a cutscene da sala do diretor: aqui só o tutorial do ataque
+            MechanicTutorial.Play(Mechanic.Attack);
+            return;
+        }
+
+        Info info = infos[item];
+        GameUI.Instance.ShowMessage($"Você obteve: {info.name}\n{info.effect}", 4f);
+    }
+
+    private static Vector3 PlayerPosition()
+    {
+        GameObject p = GameObject.FindGameObjectWithTag("Player");
+        return p != null ? p.transform.position : Vector3.zero;
     }
 }

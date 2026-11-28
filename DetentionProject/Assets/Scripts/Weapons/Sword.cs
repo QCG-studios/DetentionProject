@@ -35,6 +35,15 @@ public class Sword : MonoBehaviour
     [SerializeField] private float bufferWindow = 0.15f;
     [SerializeField] private float moveSpeedWhileAttacking = 0.45f;
 
+    [Header("Avanço e atração")]
+    [SerializeField] private float lungeDistance = 0.5f;
+    [SerializeField] private float lungeDuration = 0.08f;
+    [Tooltip("Distância máxima para o golpe grudar num inimigo.")]
+    [SerializeField] private float magnetRange = 1.8f;
+    [SerializeField] private float magnetAngle = 60f;
+    [Tooltip("Distância em que o player para na frente do inimigo.")]
+    [SerializeField] private float magnetStopDistance = 0.6f;
+
     [Header("Hitbox (arco)")]
     [SerializeField] private float hitboxInnerRadius = 0.15f;
     [SerializeField] private float hitboxOuterRadius = 1.75f;
@@ -143,6 +152,17 @@ public class Sword : MonoBehaviour
         // Mouse: mira no cursor. Controle: analógico direito (ou a direção do movimento).
         Vector3 direction = AimDirection();
 
+        // Atração: se tiver um inimigo perto e mais ou menos na direção da mira, o golpe vai nele
+        float lunge = lungeDistance;
+        Vector2 body = player.transform.position + Vector3.up * hitboxHeightOffset;
+        EnemyLife target = FindMagnetTarget(body, direction);
+        if (target != null)
+        {
+            Vector2 toTarget = (Vector2)target.transform.position - body;
+            direction = toTarget.normalized;
+            lunge = Mathf.Clamp(toTarget.magnitude - magnetStopDistance, 0f, lungeDistance * 2f);
+        }
+
         if (direction.x > 0)
         {
             player.transform.eulerAngles = new Vector2(0f, 0f);
@@ -161,8 +181,34 @@ public class Sword : MonoBehaviour
 
         playerAnimator.SetTrigger("Attack");
 
-        if (movement != null) movement.attackSpeedFactor = moveSpeedWhileAttacking;
+        if (movement != null)
+        {
+            movement.lockedByAttack = true;
+            movement.StartLunge(direction, lunge, lungeDuration);
+        }
         StartCoroutine(SwingRoutine());
+    }
+
+    private EnemyLife FindMagnetTarget(Vector2 from, Vector2 aim)
+    {
+        EnemyLife best = null;
+        float bestDist = float.MaxValue;
+        foreach (Collider2D c in Physics2D.OverlapCircleAll(from, magnetRange))
+        {
+            EnemyLife e = c.GetComponentInParent<EnemyLife>();
+            if (e == null || !e.isActiveAndEnabled || e.IsDefeated) continue;
+            Vector2 to = (Vector2)e.transform.position - from;
+            if (to.sqrMagnitude < 0.0001f) continue;
+            if (Vector2.Angle(aim, to) > magnetAngle) continue;
+            if (to.magnitude < bestDist) { bestDist = to.magnitude; best = e; }
+        }
+        return best;
+    }
+
+    /// <summary>Golpe de demonstração (tutorial), na direção da mira atual.</summary>
+    public void DemoAttack()
+    {
+        if (canAttack && !isAttacking) Attack();
     }
 
     private IEnumerator SwingRoutine()
@@ -184,7 +230,12 @@ public class Sword : MonoBehaviour
         canAttack = true;
         isAttacking = false;
         bufferedAttack = false;
-        if (movement != null) movement.attackSpeedFactor = 1f;
+        if (movement != null)
+        {
+            movement.attackSpeedFactor = 1f;
+            movement.lockedByAttack = false;
+            movement.StartLunge(Vector2.zero, 0f, 0f);
+        }
         if (swordCollision != null) swordCollision.SetActive(false);
         if (playerHand != null) playerHand.SetActive(false);
         if (SwordTrail != null) SwordTrail.SetActive(false);

@@ -65,6 +65,7 @@ public class PlayerLife : MonoBehaviour, IDamageable
         if (isDead) return; 
 
         currentHealth -= damage;
+        HitStop.Trigger(EnemyLife.HitStopDuration); // hitstop curto ao sofrer dano
         onPlayerHealthChanged.Raise(this, currentHealth);
         if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(6f, .2f);
         StartCoroutine(FlashEffect());

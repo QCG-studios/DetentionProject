@@ -24,7 +24,7 @@ public static class QuestTracker
         ProgressData d = GameProgress.Data;
         bool changed = false;
 
-        // Laura: um dos slimes da Caverna dos Slimes engoliu o saco de balas
+        // Laura: um dos slimes da Caverna dos Slimes engoliu o pão de queijo
         if (d.lauraQuest == QuestState.Active && IsSlimeCave)
         {
             d.lauraSlimeKills++;

@@ -42,7 +42,7 @@ public class ProgressData
     public bool hasCoffee;       // Caneca de Café: cura (cargas recuperadas na escola / ao morrer)
     public int coffeeCharges;
     public bool hasPudim;        // Prato de Pudim: +velocidade
-    public bool hasCandyBag;     // Saco de Balas da Laura (item de quest)
+    public bool hasCandyBag;     // Pão de Queijo da Laura (item de quest)
     public bool hasAmulet;       // Amuleto do Piromante: libera a bola de fogo
 
     // Último lugar de descanso (cafeteira): onde o player volta ao morrer / continuar
@@ -61,6 +61,18 @@ public class ProgressData
     public int ronaldaSlimeKills;
 
     public bool gameFinished;
+
+    // Pedras empurradas com o Núcleo do Golem
+    public bool rocksPushedWest;
+    public bool rocksPushedCave;
+
+    public bool IsRockPushed(string key) => key == "west" ? rocksPushedWest : key == "cave" && rocksPushedCave;
+
+    public void SetRockPushed(string key)
+    {
+        if (key == "west") rocksPushedWest = true;
+        else if (key == "cave") rocksPushedCave = true;
+    }
 }
 
 /// <summary>
@@ -214,9 +226,9 @@ public static class GameProgress
         if (d.lauraQuest == QuestState.NotStarted)
             return "Vá ao Campus Leste e fale com a Laura";
         if (d.lauraQuest == QuestState.Active)
-            return $"Procure o saco de balas da Laura na Caverna dos Slimes ({d.lauraSlimeKills}/{LauraSlimesNeeded} slimes)";
+            return $"Procure o pão de queijo da Laura na Caverna dos Slimes ({d.lauraSlimeKills}/{LauraSlimesNeeded} slimes)";
         if (d.lauraQuest == QuestState.ReadyToTurnIn)
-            return "Leve o saco de balas de volta para a Laura (Campus Leste)";
+            return "Leve o pão de queijo de volta para a Laura (Campus Leste)";
 
         if (!d.golemDefeated)
             return "Derrote o Golem Guardião no fundo da Caverna (leste)";

@@ -54,6 +54,9 @@ public class GameUI : MonoBehaviour
     private Image sceneCoffeeIcon;
     private TMP_Text sceneCoffeeAmount;
     private GameObject sceneUltimateSlot;
+    private Image sceneUltimateIcon;
+    private Image sceneUltimateCooldown;
+    private static Sprite fireIcon;
     private GameObject sceneNpcContainer;
     private TMP_Text sceneNpcName;
     private TMP_Text sceneNpcText;
@@ -88,6 +91,17 @@ public class GameUI : MonoBehaviour
     private RectTransform letterTop;
     private RectTransform letterBottom;
     private Coroutine letterboxRoutine;
+    private float letterboxTarget;
+    private RectTransform liftedBox;
+    private Vector2 liftedFrom;
+
+    // tutorial de mecânica
+    private GameObject tutorialRoot;
+    private Image tutorialKey;
+    private TextMeshProUGUI tutorialKeyLabel;
+    private TextMeshProUGUI tutorialTitle;
+    private TextMeshProUGUI tutorialText;
+    private TextMeshProUGUI tutorialHint;
 
     // carteira
     private GameObject walletRoot;
@@ -105,7 +119,7 @@ public class GameUI : MonoBehaviour
     public bool IsDialogueOpen => dialogueOpen;
     public bool IsWalletOpen => walletRoot != null && walletRoot.activeSelf;
     /// <summary>Algo modal aberto (o menu de pausa não deve abrir por cima).</summary>
-    public static bool IsAnyModalOpen => instance != null && (instance.IsWalletOpen || instance.IsDialogueOpen);
+    public static bool IsAnyModalOpen => instance != null && (instance.IsWalletOpen || instance.IsDialogueOpen || instance.IsTutorialOpen || ItemCutscene.IsPlaying);
 
     // =====================================================================
     // Construção
@@ -148,7 +162,7 @@ public class GameUI : MonoBehaviour
         bossFill.fillMethod = Image.FillMethod.Horizontal;
         bossFill.fillOrigin = 0;
         bossName = Label("Name", bossRoot.transform, "", 34, TextAlignmentOptions.Bottom);
-        Place(bossName.rectTransform, new Vector2(0.5f, 0), new Vector2(0, 150), new Vector2(1100, 60));
+        Place(bossName.rectTransform, new Vector2(0.5f, 0), new Vector2(0, 190), new Vector2(1100, 60)); // acima da barra (96..136)
         bossRoot.SetActive(false);
 
         // Aviso rápido (moldura do toast_button), centro-alto: não briga com a caixa de diálogo nem com a barra do chefe
@@ -173,6 +187,28 @@ public class GameUI : MonoBehaviour
         fallbackDialogue.SetActive(false);
 
         BuildWallet();
+
+        // Tutorial de mecânica (moldura do toast_button), logo acima da barra de cinema de baixo:
+        // o personagem fica visível no meio da tela fazendo a demonstração
+        RectTransform tr = Rect("Tutorial", transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 145), new Vector2(1150, 300));
+        SetPixelSprite(AddImage(tr.gameObject, Color.white), toastFrame);
+        RectTransform keyRt = Rect("Key", tr, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(150, 10), new Vector2(150, 150));
+        tutorialKey = AddImage(keyRt.gameObject, Color.white);
+        tutorialKey.preserveAspect = true;
+        tutorialKeyLabel = Label("KeyLabel", keyRt, "", 54, TextAlignmentOptions.Center);
+        Stretch(tutorialKeyLabel.rectTransform, Vector2.zero, Vector2.zero);
+        tutorialKeyLabel.color = Highlight;
+        tutorialTitle = Label("Title", tr, "", 40, TextAlignmentOptions.TopLeft);
+        tutorialTitle.color = Highlight;
+        Stretch(tutorialTitle.rectTransform, new Vector2(270, 200), new Vector2(-50, -36));
+        tutorialText = Label("Text", tr, "", 28, TextAlignmentOptions.TopLeft);
+        Stretch(tutorialText.rectTransform, new Vector2(270, 50), new Vector2(-50, -100));
+        Fit(tutorialText, 18, 28);
+        tutorialHint = Label("Hint", tr, "", 20, TextAlignmentOptions.BottomRight);
+        tutorialHint.color = new Color(1, 1, 1, 0.6f);
+        Stretch(tutorialHint.rectTransform, new Vector2(50, 26), new Vector2(-46, -26));
+        tutorialRoot = tr.gameObject;
+        tutorialRoot.SetActive(false);
 
         // Tela final
         RectTransform er = Rect("Ending", transform, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
@@ -340,6 +376,7 @@ public class GameUI : MonoBehaviour
         if (scene == cachedScene && (sceneQuests != null || sceneNpcContainer != null)) return;
         cachedScene = scene;
         sceneQuests = sceneHudItems = sceneUltimateSlot = sceneNpcContainer = null;
+        sceneUltimateIcon = sceneUltimateCooldown = null;
         sceneQuestText = sceneCoffeeAmount = sceneNpcName = sceneNpcText = null;
         sceneCoffeeIcon = null;
 
@@ -361,6 +398,7 @@ public class GameUI : MonoBehaviour
                         break;
                     case "ultimate_slot":
                         sceneUltimateSlot = t.gameObject;
+                        SetupUltimateSlot(t);
                         break;
                     case "NpcContainer":
                         sceneNpcContainer = t.gameObject;
@@ -380,6 +418,31 @@ public class GameUI : MonoBehaviour
             sceneQuestText.fontSizeMin = Mathf.Min(18f, sceneQuestText.fontSize);
             sceneQuestText.enableAutoSizing = true;
         }
+    }
+
+    /// <summary>
+    /// O slot vinha com o ícone da onda (ultimates_0), de um poder que ainda não existe.
+    /// A bola de fogo usa o foguinho (ultimates_1) e ganha um preenchimento de cooldown.
+    /// </summary>
+    private void SetupUltimateSlot(Transform slot)
+    {
+        sceneUltimateIcon = slot.GetComponent<Image>();
+        if (fireIcon == null)
+            foreach (Sprite sp in Resources.LoadAll<Sprite>("Sprites/Hud/hud_ultimates"))
+                if (sp.name == "ultimates_1") fireIcon = sp;
+        if (sceneUltimateIcon != null && fireIcon != null) sceneUltimateIcon.sprite = fireIcon;
+
+        Transform existing = slot.Find("Cooldown");
+        if (existing != null) { sceneUltimateCooldown = existing.GetComponent<Image>(); return; }
+        RectTransform cd = Rect("Cooldown", slot, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+        sceneUltimateCooldown = AddImage(cd.gameObject, new Color(0f, 0f, 0f, 0.65f));
+        sceneUltimateCooldown.sprite = fireIcon;      // escurece só o desenho do ícone
+        sceneUltimateCooldown.preserveAspect = sceneUltimateIcon != null && sceneUltimateIcon.preserveAspect;
+        sceneUltimateCooldown.type = Image.Type.Filled;
+        sceneUltimateCooldown.fillMethod = Image.FillMethod.Radial360;
+        sceneUltimateCooldown.fillOrigin = (int)Image.Origin360.Top;
+        sceneUltimateCooldown.fillClockwise = false;
+        sceneUltimateCooldown.fillAmount = 0f;
     }
 
     // =====================================================================
@@ -426,8 +489,15 @@ public class GameUI : MonoBehaviour
 
         if (sceneUltimateSlot != null)
         {
-            bool show = d.hasAmulet;
+            bool show = d.hasAmulet && !cutscene;
             if (sceneUltimateSlot.activeSelf != show) sceneUltimateSlot.SetActive(show);
+            if (show && sceneUltimateCooldown != null)
+            {
+                float remaining = PlayerUltimate.CooldownRemaining;
+                sceneUltimateCooldown.fillAmount = remaining / PlayerUltimate.CooldownDuration;
+                if (sceneUltimateIcon != null)
+                    sceneUltimateIcon.color = remaining > 0f ? new Color(0.55f, 0.55f, 0.55f) : Color.white;
+            }
         }
     }
 
@@ -455,11 +525,28 @@ public class GameUI : MonoBehaviour
         if (dialoguePlayerInput != null) dialoguePlayerInput.DisablePlayerAction();
     }
 
+    /// <summary>Com as barras de cinema, a caixa de diálogo sobe para não ficar cortada.</summary>
+    private void LiftAboveLetterbox(RectTransform box)
+    {
+        if (box == null || letterboxTarget <= 0f || liftedBox == box) return;
+        RestoreLift();
+        liftedBox = box;
+        liftedFrom = box.anchoredPosition;
+        box.anchoredPosition = liftedFrom + new Vector2(0, letterboxTarget * 0.7f); // o suficiente para sair de cima da barra
+    }
+
+    private void RestoreLift()
+    {
+        if (liftedBox != null) liftedBox.anchoredPosition = liftedFrom;
+        liftedBox = null;
+    }
+
     private void ShowLine(string speaker, string line)
     {
         if (sceneNpcContainer != null && sceneNpcText != null)
         {
             sceneNpcContainer.SetActive(true);
+            LiftAboveLetterbox(sceneNpcContainer.transform as RectTransform);
             if (sceneNpcName != null && speaker != null) sceneNpcName.text = speaker;
             sceneNpcText.gameObject.SetActive(true);
             sceneNpcText.text = line;
@@ -468,6 +555,7 @@ public class GameUI : MonoBehaviour
         else
         {
             fallbackDialogue.SetActive(true);
+            LiftAboveLetterbox(fallbackDialogue.transform as RectTransform);
             if (speaker != null) fallbackName.text = speaker;
             fallbackText.text = line;
         }
@@ -500,12 +588,35 @@ public class GameUI : MonoBehaviour
     private void CloseDialogue()
     {
         dialogueOpen = false;
+        RestoreLift();
         if (sceneNpcText != null) sceneNpcText.gameObject.SetActive(false);
         if (sceneNpcContainer != null) sceneNpcContainer.SetActive(false);
         fallbackDialogue.SetActive(false);
         if (dialoguePlayerInput != null) dialoguePlayerInput.EnablePlayerAction();
         dialoguePlayerInput = null;
     }
+
+    // =====================================================================
+    // Tutorial de mecânica
+    // =====================================================================
+    public void ShowTutorial(Sprite keyIcon, string keyLabel, string title, string text)
+    {
+        tutorialKey.sprite = keyIcon;
+        tutorialKey.enabled = keyIcon != null;
+        tutorialKeyLabel.text = keyIcon == null ? keyLabel : "";
+        tutorialTitle.text = title;
+        tutorialText.text = text;
+        tutorialHint.text = $"[{GamepadSupport.ContinueKey}]  continuar";
+        toastGroup.alpha = 0;
+        tutorialRoot.SetActive(true);
+    }
+
+    public void HideTutorial() => tutorialRoot.SetActive(false);
+
+    public bool IsTutorialOpen => tutorialRoot != null && tutorialRoot.activeSelf;
+
+    /// <summary>Confirmação (E / Espaço / Enter / clique / A / X) neste frame.</summary>
+    public static bool ConfirmPressedThisFrame() => AdvancePressed();
 
     // =====================================================================
     // Aviso rápido
@@ -571,7 +682,8 @@ public class GameUI : MonoBehaviour
     public void SetLetterbox(bool on)
     {
         if (letterboxRoutine != null) StopCoroutine(letterboxRoutine);
-        letterboxRoutine = StartCoroutine(LetterboxRoutine(on ? 130f : 0f));
+        letterboxTarget = on ? 130f : 0f;
+        letterboxRoutine = StartCoroutine(LetterboxRoutine(letterboxTarget));
     }
 
     private IEnumerator LetterboxRoutine(float target)
@@ -622,6 +734,7 @@ public class GameUI : MonoBehaviour
         endingGroup.alpha = 0;
         endingGroup.gameObject.SetActive(false);
         if (walletRoot != null) walletRoot.SetActive(false);
+        if (tutorialRoot != null) tutorialRoot.SetActive(false);
         fadeGroup.alpha = 0f;
         walletPlayerInput = null;
         Time.timeScale = 1f;
@@ -662,7 +775,7 @@ public class GameUI : MonoBehaviour
     private bool CanOpenWallet()
     {
         if (!objectiveVisible) return false;          // menus / loading
-        if (dialogueOpen) return false;
+        if (dialogueOpen || IsTutorialOpen || ItemCutscene.IsPlaying) return false;
         if (Time.timeScale == 0f) return false;       // pausa
         if (letterTop.sizeDelta.y > 1f) return false; // cutscene
         return true;

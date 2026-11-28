@@ -146,15 +146,8 @@ public class EnemySpawnAnimation : MonoBehaviour
             }
         }
         foreach (Behaviour beh in paused)
-            if (beh != null && (onNavMesh || !(beh is EnemyMovement))) beh.enabled = true;
-
-        // Cena sem NavMesh (ex.: corredor da escola): persegue o player em linha reta
-        if (agent == null || !onNavMesh)
-        {
-            if (agent != null) agent.enabled = false;
-            foreach (EnemyMovement m in GetComponents<EnemyMovement>()) m.enabled = false;
-            gameObject.AddComponent<SimpleChase>();
-        }
+            if (beh != null) beh.enabled = true;
+        if (!onNavMesh) Debug.LogWarning($"{name} surgiu fora do NavMesh");
         Destroy(this);
     }
 
@@ -171,64 +164,6 @@ public class EnemySpawnAnimation : MonoBehaviour
                 sr.color = col;
             }
             yield return null;
-        }
-    }
-}
-
-/// <summary>
-/// Perseguição simples para inimigos em cenas sem NavMesh: anda direto até o player,
-/// com as mesmas variáveis de animação do EnemyMovement.
-/// </summary>
-public class SimpleChase : MonoBehaviour
-{
-    public float speed = 2.2f;
-    public float chaseRadius = 12f;
-
-    private Rigidbody2D rb;
-    private Animator animator;
-    private EnemyLife life;
-    private Transform target;
-
-    private void Awake()
-    {
-        rb = GetComponent<Rigidbody2D>();
-        animator = GetComponent<Animator>();
-        life = GetComponent<EnemyLife>();
-    }
-
-    private void FixedUpdate()
-    {
-        if (target == null)
-        {
-            GameObject p = GameObject.FindGameObjectWithTag("Player");
-            target = p != null ? p.transform : null;
-            if (target == null) return;
-        }
-
-        Vector2 pos = rb != null ? rb.position : (Vector2)transform.position;
-        Vector2 to = (Vector2)target.position - pos;
-        bool moving = to.magnitude > 0.4f && to.magnitude < chaseRadius;
-        Vector2 dir = moving ? to.normalized : Vector2.zero;
-
-        if (moving)
-        {
-            Vector2 next = pos + dir * speed * Time.fixedDeltaTime;
-            if (rb != null && rb.bodyType != RigidbodyType2D.Static) rb.MovePosition(next);
-            else transform.position = next;
-
-            if (Mathf.Abs(dir.x) > 0.01f)
-            {
-                Vector3 scale = transform.localScale;
-                scale.x = Mathf.Abs(scale.x) * (dir.x > 0 ? 1 : -1);
-                transform.localScale = scale;
-            }
-        }
-
-        if (animator != null)
-        {
-            animator.SetBool("isMoving", moving);
-            animator.SetFloat("Horizontal", dir.x);
-            animator.SetFloat("Vertical", dir.y);
         }
     }
 }

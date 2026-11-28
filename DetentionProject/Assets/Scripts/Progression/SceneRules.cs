@@ -8,7 +8,7 @@ using UnityEngine.SceneManagement;
 ///
 /// Ordem da história:
 ///  1. Escola: Alice pede para derrotar as criaturas do corredor  -> libera os campi
-///  2. Campus Leste: Laura perdeu o saco de balas (Caverna dos Slimes) -> Café; libera o Golem
+///  2. Campus Leste: Laura perdeu o pão de queijo (Caverna dos Slimes) -> Café; libera o Golem
 ///  3. Caverna: Golem Guardião -> Núcleo do Golem; empurra as pedras da Floresta Rosa
 ///  4. Floresta Rosa: Abelha Rainha -> Coroa de Favos
 ///  5. Rainha + Golem derrotados -> escada do subsolo; Diretor -> final
@@ -21,6 +21,7 @@ public static class SceneRules
 
     public static void Apply(Scene scene)
     {
+        RebindNavMeshAgents(scene);
         switch (scene.name)
         {
             case nameof(Loader.Scene.FirstFloor):
@@ -62,12 +63,14 @@ public static class SceneRules
                     new[] { Loader.Scene.GolemBattle }, ProgressRequirement.LauraQuestDone);
                 LockTransitions(scene, RocksMessage,
                     new[] { Loader.Scene.PinkForestConectionCave }, ProgressRequirement.GolemCore);
+                PlaceRocks(scene, Loader.Scene.PinkForestConectionCave, "cave");
                 break;
 
             case nameof(Loader.Scene.WestCampus):
                 PlaceCafeteriaNear(scene, AddQuestGiver(scene, "Bruno", QuestNpc.Bruno), new Vector2(2.6f, 0f));
                 LockTransitions(scene, RocksMessage,
                     new[] { Loader.Scene.PinkForest }, ProgressRequirement.GolemCore);
+                PlaceRocks(scene, Loader.Scene.PinkForest, "west");
                 break;
 
             case nameof(Loader.Scene.QueenBeeBattle):
@@ -81,6 +84,26 @@ public static class SceneRules
             case nameof(Loader.Scene.DirectorBattle):
                 SetupBoss(scene, "Director", BossId.Director, 70, true, 13f, 6f, 4);
                 break;
+        }
+    }
+
+    /// <summary>
+    /// A ordem em que os objetos da cena são ativados não é garantida: um NavMeshAgent que
+    /// liga antes do NavMeshSurface não encontra malha ("Failed to create agent") e fica parado.
+    /// Depois que a cena carregou, religa esses agentes (e encaixa no ponto válido mais próximo).
+    /// </summary>
+    private static void RebindNavMeshAgents(Scene scene)
+    {
+        if (UnityEngine.AI.NavMesh.CalculateTriangulation().vertices.Length == 0) return; // cena sem NavMesh
+        foreach (UnityEngine.AI.NavMeshAgent agent in Object.FindObjectsOfType<UnityEngine.AI.NavMeshAgent>())
+        {
+            if (agent.gameObject.scene != scene || !agent.enabled || agent.isOnNavMesh) continue;
+            agent.enabled = false;
+            agent.enabled = true;
+            if (!agent.isOnNavMesh && UnityEngine.AI.NavMesh.SamplePosition(agent.transform.position, out UnityEngine.AI.NavMeshHit hit, 1.5f, UnityEngine.AI.NavMesh.AllAreas))
+                agent.Warp(hit.position);
+            if (!agent.isOnNavMesh)
+                Debug.LogWarning($"Inimigo fora do NavMesh: {agent.name} em {scene.name} {agent.transform.position}");
         }
     }
 
@@ -148,6 +171,7 @@ public static class SceneRules
             if (giver == null) giver = interaction.gameObject.AddComponent<QuestGiver>();
             giver.npc = npc;
             RouteInteractionThroughNpc(npcRoot, interaction);
+            QuestMarker.Attach(npcRoot.gameObject, npc);
             return npcRoot.gameObject;
         }
         Debug.LogWarning($"NPC '{npcNameContains}' não encontrado em {scene.name}");
@@ -181,7 +205,8 @@ public static class SceneRules
         if (laura == null || assets == null || assets.ronaldaPrefab == null) return;
         if (FindInScene(scene, "Ronalda") != null) return;
 
-        Vector3 pos = laura.transform.position + (Vector3)assets.ronaldaOffsetFromLaura;
+        // Célula livre do grid (nada de ficar sobreposta a árvore/objeto, o que fazia ela "piscar")
+        Vector3 pos = Cafeteria.FindFreeCell(scene, laura.transform.position + (Vector3)assets.ronaldaOffsetFromLaura, false, false);
         GameObject ronalda = Object.Instantiate(assets.ronaldaPrefab, pos, Quaternion.identity);
         ronalda.name = "Ronalda";
         SceneManager.MoveGameObjectToScene(ronalda, scene);
@@ -189,6 +214,7 @@ public static class SceneRules
         NPCInteraction interaction = ronalda.GetComponentInChildren<NPCInteraction>();
         if (interaction != null)
             interaction.gameObject.AddComponent<QuestGiver>().npc = QuestNpc.Ronalda;
+        QuestMarker.Attach(ronalda, QuestNpc.Ronalda);
     }
 
     private static System.Collections.Generic.List<ProgressLock> LockTransitions(Scene scene, string message, Loader.Scene[] destinations, params ProgressRequirement[] reqs)
@@ -229,6 +255,14 @@ public static class SceneRules
             Object.DestroyImmediate(c);
 
         sword.AddComponent<SwordPickup>();
+    }
+
+    /// <summary>Pedras que bloqueiam fisicamente a passagem até serem empurradas com o Núcleo do Golem.</summary>
+    private static void PlaceRocks(Scene scene, Loader.Scene destination, string saveKey)
+    {
+        foreach (MapTransition t in Object.FindObjectsOfType<MapTransition>())
+            if (t.gameObject.scene == scene && t.Destination == destination)
+                PushableRocks.Place(scene, t, saveKey);
     }
 
     private static void LockStairsToDungeon(Scene scene)

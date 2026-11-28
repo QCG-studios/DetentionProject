@@ -124,7 +124,7 @@ public class BossController : MonoBehaviour
     {
         switch (bossId)
         {
-            case BossId.QueenBee: return "A Abelha Rainha protege sua colmeia!";
+            case BossId.QueenBee: return "A Abelha Rainha protege a floresta!";
             case BossId.Golem: return "O Golem Guardião despertou!";
             default: return "O Diretor: \"Você não deveria estar aqui, aluno.\"";
         }

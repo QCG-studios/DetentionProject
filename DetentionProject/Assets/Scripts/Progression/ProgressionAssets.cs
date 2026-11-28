@@ -28,6 +28,12 @@ public class ProgressionAssets : ScriptableObject
     [Header("Cafeteira")]
     public Vector2 cafeteriaSize = new Vector2(1f, 1.5f);
 
+    [Header("Ícones de tecla (tutoriais)")]
+    public Sprite keyAttack;
+    public Sprite keyUseItem;
+    public Sprite keyUltimate;
+    public Sprite keyInteract;
+
     [Header("Sons")]
     public AudioClip itemGetSound;
     public AudioClip uiMoveSound;

@@ -18,6 +18,13 @@ public class PlayerUltimate : MonoBehaviour
 
     private bool canCast = true;
 
+    /// <summary>Cooldown da bola de fogo (o valor do prefab era 5 s).</summary>
+    public const float FireballCooldown = 12f;
+    public static float CooldownDuration => FireballCooldown;
+    /// <summary>Segundos até poder lançar de novo (0 = pronta). Usado pelo HUD.</summary>
+    public static float CooldownRemaining => Mathf.Max(0f, readyAt - Time.time);
+    private static float readyAt;
+
     [Header("Input")]
     [SerializeField] private PlayerInputReader input;
 
@@ -40,16 +47,29 @@ public class PlayerUltimate : MonoBehaviour
         }
     }
 
+    /// <summary>Lança uma bola de fogo sem gastar cooldown (tutorial).</summary>
+    public void DemoCast(Vector2 direction)
+    {
+        Launch(direction);
+    }
+
     IEnumerator CastFireball()
     {
         canCast = false;
-
-        GameObject fireball = Instantiate(fireballPrefab, fireballSpawnPoint.position, Quaternion.identity);
+        readyAt = Time.time + FireballCooldown;
 
         // Mouse: mira no cursor. Controle: analógico direito (ou a direção do movimento).
         PlayerMovement movement = GetComponentInParent<PlayerMovement>();
         Vector2 fallback = movement != null ? movement.LastDirection : Vector2.right;
-        Vector2 direction = GamepadSupport.GetAimDirection(fireballSpawnPoint.position, fallback);
+        Launch(GamepadSupport.GetAimDirection(fireballSpawnPoint.position, fallback));
+
+        yield return new WaitForSeconds(FireballCooldown);
+        canCast = true;
+    }
+
+    private void Launch(Vector2 direction)
+    {
+        GameObject fireball = Instantiate(fireballPrefab, fireballSpawnPoint.position, Quaternion.identity);
 
         float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
         fireball.transform.rotation = Quaternion.Euler(0, 0, angle - 90);
@@ -59,9 +79,6 @@ public class PlayerUltimate : MonoBehaviour
         {
             StartCoroutine(FadeOutVelocity(rb, direction));
         }
-
-        yield return new WaitForSeconds(cooldownTime);
-        canCast = true;
     }
 
     IEnumerator FadeOutVelocity(Rigidbody2D rb, Vector2 initialDirection)

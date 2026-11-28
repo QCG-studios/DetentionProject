@@ -43,7 +43,14 @@ public class Cafeteria : MonoBehaviour
         return go.AddComponent<Cafeteria>();
     }
 
-    private static Vector3 SnapToFreeCell(Scene scene, Vector3 desired)
+    private static Vector3 SnapToFreeCell(Scene scene, Vector3 desired) => FindFreeCell(scene, desired, true, true);
+
+    /// <summary>
+    /// Célula livre do grid perto de "desired" (chão, sem parede/móvel/colisor).
+    /// preferWall: prefere células com parede (ou morro/penhasco) logo acima.
+    /// baseOfCell: devolve a base da célula (pivô na base) em vez do centro.
+    /// </summary>
+    public static Vector3 FindFreeCell(Scene scene, Vector3 desired, bool preferWall, bool baseOfCell)
     {
         Grid grid = null;
         foreach (GameObject root in scene.GetRootGameObjects())
@@ -55,18 +62,30 @@ public class Cafeteria : MonoBehaviour
 
         Tilemap[] maps = grid.GetComponentsInChildren<Tilemap>();
         Vector3Int start = grid.WorldToCell(desired);
+        List<Vector3> npcs = new List<Vector3>();
+        foreach (NPCInteraction n in Object.FindObjectsOfType<NPCInteraction>())
+            if (n.gameObject.scene == scene) npcs.Add(n.transform.position);
+        List<Bounds> exits = new List<Bounds>();
+        foreach (MapTransition t in Object.FindObjectsOfType<MapTransition>())
+        {
+            if (t.gameObject.scene != scene) continue;
+            Collider2D col = t.GetComponent<Collider2D>();
+            exits.Add(col != null ? col.bounds : new Bounds(t.transform.position, Vector3.one));
+        }
         Vector3 cell = grid.cellSize;
 
-        // Procura a melhor célula num raio de 6: livre, com espaço na frente e, de preferência,
+        // Procura a melhor célula num raio de 10: livre, com espaço na frente e, de preferência,
         // encostada numa parede (como os outros objetos do cenário).
         Vector3Int best = start;
         float bestScore = float.MaxValue;
-        for (int dx = -6; dx <= 6; dx++)
-            for (int dy = -6; dy <= 6; dy++)
+        for (int dx = -10; dx <= 10; dx++)
+            for (int dy = -10; dy <= 10; dy++)
             {
                 Vector3Int c = new Vector3Int(start.x + dx, start.y + dy, start.z);
                 if (!IsFloor(maps, c) || !IsFloor(maps, c + Vector3Int.down)) continue;
                 if (!IsAreaClear(grid, c)) continue;
+                Vector3 world = grid.GetCellCenterWorld(c);
+                if (NearAny(npcs, world, 1.7f) || NearExit(exits, world, 2.5f)) continue;
                 // Não fica na frente de móveis/objetos (estantes, armários...): a cafeteira tem 1,5 tile de altura
                 // Móveis altos ficam ancorados na linha de cima e ocupam as colunas vizinhas: deixa uma coluna livre de cada lado
                 bool nearObject = false;
@@ -75,17 +94,39 @@ public class Cafeteria : MonoBehaviour
                         if (HasObject(maps, c + new Vector3Int(ox, oy, 0))) nearObject = true;
                 if (nearObject) continue;
                 bool againstWall = IsWall(maps, c + Vector3Int.up);
-                float score = dx * dx + dy * dy + (againstWall ? 0f : 60f);
+                float score = dx * dx + dy * dy + (preferWall && !againstWall ? 400f : 0f);
                 if (score < bestScore) { bestScore = score; best = c; }
             }
 
         Vector3 center = grid.GetCellCenterWorld(best);
-        return new Vector3(center.x, center.y - cell.y * 0.5f, 0); // base da célula (pivô do sprite na base)
+        return baseOfCell ? new Vector3(center.x, center.y - cell.y * 0.5f, 0) : new Vector3(center.x, center.y, 0);
     }
 
-    private static bool IsWallMap(Tilemap map) => map.name.ToLower().Contains("wall");
+    private static bool NearAny(List<Vector3> points, Vector3 p, float radius)
+    {
+        foreach (Vector3 q in points)
+            if (Vector2.Distance(p, q) < radius) return true;
+        return false;
+    }
 
-    /// <summary>Parede de verdade (tilemaps "wall"/"wallframe"), não móveis.</summary>
+    /// <summary>Não bloqueia passagens: nada perto das saídas do mapa (MapTransition).</summary>
+    private static bool NearExit(List<Bounds> exits, Vector3 p, float radius)
+    {
+        foreach (Bounds b in exits)
+            if (Vector2.Distance(b.ClosestPoint(new Vector3(p.x, p.y, b.center.z)), p) < radius) return true;
+        return false;
+    }
+
+    /// <summary>Tilemaps de móveis/objetos soltos (o resto dos tilemaps sólidos são paredes, morros e penhascos).</summary>
+    private static bool IsFurnitureMap(Tilemap map)
+    {
+        string n = map.name.ToLower();
+        return n.Contains("object") || n.Contains("chair") || n.Contains("decoration");
+    }
+
+    private static bool IsWallMap(Tilemap map) => map.GetComponent<TilemapCollider2D>() != null && !IsFurnitureMap(map);
+
+    /// <summary>Parede de verdade: paredes da escola/caverna e morros/penhascos ao ar livre, não móveis.</summary>
     private static bool IsWall(Tilemap[] maps, Vector3Int c)
     {
         foreach (Tilemap map in maps)
@@ -97,7 +138,7 @@ public class Cafeteria : MonoBehaviour
     private static bool HasObject(Tilemap[] maps, Vector3Int c)
     {
         foreach (Tilemap map in maps)
-            if (!IsWallMap(map) && map.GetComponent<TilemapCollider2D>() != null && map.HasTile(c)) return true;
+            if (IsFurnitureMap(map) && map.GetComponent<TilemapCollider2D>() != null && map.HasTile(c)) return true;
         return false;
     }
 
@@ -130,14 +171,14 @@ public class Cafeteria : MonoBehaviour
         sr = gameObject.AddComponent<SpriteRenderer>();
         sr.sprite = GetMachineSprite();
 
-        // Mesma camada de desenho do player, ordenada pela altura (como o resto do cenário)
+        // Mesma camada de desenho do player, ordenada pela altura (como o resto do cenário).
+        // O material NÃO é copiado do player: o dele é instanciado e recebe o flash de dano.
         GameObject p = GameObject.FindGameObjectWithTag("Player");
         SpriteRenderer psr = p != null ? p.GetComponent<SpriteRenderer>() : null;
         if (psr != null)
         {
             sr.sortingLayerID = psr.sortingLayerID;
             sr.sortingOrder = psr.sortingOrder;
-            sr.sharedMaterial = psr.sharedMaterial;
         }
 
         glow = gameObject.AddComponent<Light2D>();
@@ -253,7 +294,6 @@ public class Cafeteria : MonoBehaviour
             r.sprite = GetPuffSprite();
             r.sortingLayerID = sr.sortingLayerID;
             r.sortingOrder = sr.sortingOrder + 1;
-            r.sharedMaterial = sr.sharedMaterial;
             puffs.Add((puff.transform, r, Time.time, new Vector2(Random.value * 50f, Random.value * 50f)));
         }
 

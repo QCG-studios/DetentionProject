@@ -135,9 +135,9 @@ public class QuestGiver : MonoBehaviour
             case QuestState.NotStarted:
                 Say("Laura", new List<string>
                 {
-                    "Oi... você pode recuperar meu saco de balas pra mim?",
-                    "Eu fugi dos slimes na caverna aqui do leste e um deles engoliu o saco inteiro!",
-                    "Ele deve estar na Caverna dos Slimes. Estou com medo de ir lá de novo...",
+                    "Oi... você pode recuperar meu pão de queijo pra mim?",
+                    "Eu fugi dos slimes na caverna aqui do leste e um deles engoliu ele inteirinho!",
+                    "Deve estar na Caverna dos Slimes. Estou com medo de ir lá de novo...",
                 }, () =>
                 {
                     d.lauraQuest = QuestState.Active;
@@ -147,22 +147,22 @@ public class QuestGiver : MonoBehaviour
                 return true;
 
             case QuestState.Active:
-                Say("Laura", new List<string> { "Encontrou? Tenta derrotar os slimes da Caverna dos Slimes, um deles está com ele!" });
+                Say("Laura", new List<string> { "Encontrou meu pão de queijo? Tenta derrotar os slimes da Caverna dos Slimes, um deles está com ele!" });
                 return true;
 
             case QuestState.ReadyToTurnIn:
                 Say("Laura", new List<string>
                 {
-                    "Você encontrou? Obrigada!",
+                    "Meu pão de queijo! Obrigada!",
                     "Toma, leva minha caneca de café. O santo suco dos estudantes!",
-                    $"Aperte {GamepadSupport.UseItemKey} para tomar um gole e recuperar vida. Ela tem poucas cargas...",
+                    "Ela tem poucas cargas...",
                     "...mas toda cafeteira que você achar por aí serve pra descansar e encher a caneca de novo.",
                     "Agora... dizem que tem algo enorme dormindo no fundo daquela caverna. Boa sorte!",
                 }, () =>
                 {
                     d.lauraQuest = QuestState.Done;
                     d.hasCandyBag = false;
-                    KeyItems.Grant(KeyItem.Coffee);
+                    KeyItems.Grant(KeyItem.Coffee, transform.position);
                 });
                 return true;
 
@@ -203,7 +203,7 @@ public class QuestGiver : MonoBehaviour
                 }, () =>
                 {
                     d.ronaldaQuest = QuestState.Done;
-                    KeyItems.Grant(KeyItem.Pudim);
+                    KeyItems.Grant(KeyItem.Pudim, transform.position);
                 });
                 return true;
 
@@ -226,7 +226,7 @@ public class QuestGiver : MonoBehaviour
                 "Dizem que ele era um aluno piromante... sei lá. Fica com você, parece mais útil na sua mão.",
             }, () =>
             {
-                KeyItems.Grant(KeyItem.Amulet);
+                KeyItems.Grant(KeyItem.Amulet, transform.position);
             });
             return true;
         }

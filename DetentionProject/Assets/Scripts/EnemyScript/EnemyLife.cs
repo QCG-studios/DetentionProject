@@ -31,6 +31,12 @@ public class EnemyLife : MonoBehaviour, IDamageable
     private int lastSwordSwing = -1;
     private bool ignoreCooldown;
     private float lastHitTime = -100f;
+    private bool hitByFireball;
+
+    /// <summary>Sem vida (morrendo).</summary>
+    public bool IsDefeated => currentHealth <= 0;
+
+    public const float HitStopDuration = 0.066f; // ~4 frames
     protected bool isFlashing = false;
 
     protected SpriteRenderer _spriteRenderer;
@@ -52,13 +58,15 @@ public class EnemyLife : MonoBehaviour, IDamageable
 
             Vector2 knockbackDirection = (transform.position - collision.transform.position).normalized;
             ignoreCooldown = true;
-            TakeDamage(1, knockbackDirection);
+            TakeDamage(1, knockbackDirection * 1.6f); // espada empurra mais
             ignoreCooldown = false;
         }
         if (collision.CompareTag("FireBall"))
         {
             Vector2 knockbackDirection = (transform.position - collision.transform.position).normalized;
+            hitByFireball = true;
             TakeDamage(2, knockbackDirection * 2);
+            hitByFireball = false;
         }
     }
 
@@ -94,7 +102,7 @@ public class EnemyLife : MonoBehaviour, IDamageable
 
         currentHealth -= amount;
         if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(6f, 0.2f);
-        HitStop.Trigger(0.05f);
+        if (!hitByFireball) HitStop.Trigger(HitStopDuration); // bola de fogo não tem hitstop
 
         if (_hitEffectCoroutine == null)
         {
@@ -111,9 +119,39 @@ public class EnemyLife : MonoBehaviour, IDamageable
 
     protected void ApplyKnockback(Vector2 direction)
     {
+        // Inimigos com NavMeshAgent: o agent sobrescreve a física, então o empurrão é feito por ele
+        NavMeshAgent agent = GetComponent<NavMeshAgent>();
+        if (agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh)
+        {
+            StartCoroutine(AgentKnockback(agent, direction));
+            return;
+        }
         if (_rigidbody == null) return;
         _rigidbody.AddForce(direction * knockbackForce, ForceMode2D.Impulse);
         StartCoroutine(ResetVelocityAfterKnockback());
+    }
+
+    private IEnumerator AgentKnockback(NavMeshAgent agent, Vector2 direction)
+    {
+        // Distância fixa (o knockbackForce de cada prefab é um impulso de Rigidbody, em outra escala)
+        float distance = Mathf.Clamp(direction.magnitude, 0.5f, 1.6f) * 0.65f; // ~0,65 (normal) / ~1 (espada)
+        Vector3 offset = new Vector3(direction.x, direction.y, 0f).normalized * distance;
+        Vector3 from = agent.nextPosition;
+
+        // Move a posição de simulação do agent (fica presa à malha: não atravessa parede).
+        // Não usa agent.Move: durante o hitstop o deltaTime é minúsculo e o agent calculava
+        // uma velocidade enorme e saía deslizando pelo mapa. Nem Warp: ele ignora o baseOffset
+        // por um quadro e o inimigo "pisca" para baixo.
+        float t = 0f;
+        while (t < knockbackDuration && agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh)
+        {
+            t += Time.deltaTime;
+            float k = Mathf.Clamp01(t / knockbackDuration);
+            k = 1f - (1f - k) * (1f - k); // sai rápido e freia
+            agent.nextPosition = from + offset * k;
+            agent.velocity = Vector3.zero;
+            yield return null;
+        }
     }
 
     private IEnumerator ResetVelocityAfterKnockback()
