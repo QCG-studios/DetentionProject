@@ -18,6 +18,15 @@ public static class AliceStep
     public const int Done = 4;
 }
 
+/// <summary>Missão da Gabriela: o irmão dela, Marcelo, sumiu no Campus Leste. Cada etapa dá um orbe azul.</summary>
+public static class GabrielaStep
+{
+    public const int NotStarted = 0;   // ainda não falou com a Gabriela (depois da missão da Alice)
+    public const int FindMarcelo = 1;  // ganhou o 1º orbe; Marcelo está cercado de slimes no Campus Leste
+    public const int Report = 2;       // salvou o Marcelo (2º orbe); voltar para a Gabriela
+    public const int Done = 3;         // 3º orbe
+}
+
 /// <summary>Estado de uma quest: 0 = não iniciada, 1 = em andamento, 2 = pronta para entregar, 3 = concluída.</summary>
 public static class QuestState
 {
@@ -45,6 +54,11 @@ public class ProgressData
     public bool hasCandyBag;     // Pão de Queijo da Laura (item de quest)
     public bool hasAmulet;       // Amuleto do Piromante: libera a bola de fogo
 
+    // Orbes azuis (TCC 3.4.7, HUD "Esferas"): explosão que afasta os inimigos.
+    // Até 3, ganhos na missão da Gabriela; as cargas voltam ao descansar numa cafeteira.
+    public int orbsOwned;
+    public int orbCharges;
+
     // Último lugar de descanso (cafeteira): onde o player volta ao morrer / continuar
     public bool hasCheckpoint;
     public string checkpointScene;
@@ -59,6 +73,8 @@ public class ProgressData
     public int lauraSlimeKills;
     public int ronaldaQuest;
     public int ronaldaSlimeKills;
+    public int gabrielaStep;      // ver GabrielaStep
+    public int marceloSlimeKills;
 
     public bool gameFinished;
 
@@ -84,6 +100,8 @@ public static class GameProgress
     public const int AliceSlimes = 3;
     public const int LauraSlimesNeeded = 8;
     public const int RonaldaSlimesNeeded = 15;
+    public const int MarceloSlimes = 4;
+    public const int OrbsMax = 3;
     /// <summary>Cargas máximas do café: 2 no começo, +1 por chefe do campus derrotado (como o frasco de Estus).</summary>
     public static int CoffeeMaxCharges => 2 + (Data.golemDefeated ? 1 : 0) + (Data.queenBeeDefeated ? 1 : 0);
 
@@ -245,6 +263,12 @@ public static class GameProgress
     {
         ProgressData d = Data;
         string s = "";
+        if (d.gabrielaStep == GabrielaStep.FindMarcelo)
+            s += d.marceloSlimeKills >= MarceloSlimes
+                ? "Extra: fale com o Marcelo (Campus Leste)\n"
+                : $"Extra: procure o Marcelo, irmão da Gabriela, no Campus Leste ({d.marceloSlimeKills}/{MarceloSlimes} slimes)\n";
+        else if (d.gabrielaStep == GabrielaStep.Report)
+            s += "Extra: conte para a Gabriela que o Marcelo está bem\n";
         if (d.ronaldaQuest == QuestState.Active)
             s += $"Extra: gosmas para a Ronalda ({d.ronaldaSlimeKills}/{RonaldaSlimesNeeded})\n";
         else if (d.ronaldaQuest == QuestState.ReadyToTurnIn)

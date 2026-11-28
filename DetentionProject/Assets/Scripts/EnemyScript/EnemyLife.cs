@@ -46,6 +46,33 @@ public class EnemyLife : MonoBehaviour, IDamageable
     {
         GetComponents();
         currentHealth = maxHealth;
+        if (name.Contains("Bee") && !(this is BossLife)) FitBeeHurtbox();
+    }
+
+    /// <summary>
+    /// As abelhas herdam o colisor do slime (um círculo pequeno no meio do quadro), mas o corpo
+    /// delas é alto e fino (cabeça, asas e ferrão ficavam de fora). A área que toma dano passa a
+    /// ser uma cápsula vertical que cobre o desenho visível (malha "Tight" do sprite).
+    /// </summary>
+    private void FitBeeHurtbox()
+    {
+        if (_spriteRenderer == null || _spriteRenderer.sprite == null) return;
+        Vector2[] verts = _spriteRenderer.sprite.vertices;
+        if (verts == null || verts.Length < 3) return;
+        Bounds body = new Bounds(verts[0], Vector3.zero);
+        foreach (Vector2 v in verts) body.Encapsulate(v);
+
+        foreach (CircleCollider2D circle in GetComponents<CircleCollider2D>())
+        {
+            if (!circle.isTrigger) continue;
+            CapsuleCollider2D capsule = gameObject.AddComponent<CapsuleCollider2D>();
+            capsule.isTrigger = true;
+            capsule.direction = CapsuleDirection2D.Vertical;
+            capsule.offset = body.center;
+            capsule.size = new Vector2(Mathf.Max(0.9f, body.size.x * 0.95f), body.size.y * 0.95f);
+            circle.enabled = false;
+            if (_collider == circle) _collider = capsule;
+        }
     }
 
     private void OnTriggerEnter2D(Collider2D collision)
@@ -117,7 +144,7 @@ public class EnemyLife : MonoBehaviour, IDamageable
         }
     }
 
-    protected void ApplyKnockback(Vector2 direction)
+    protected virtual void ApplyKnockback(Vector2 direction)
     {
         // Inimigos com NavMeshAgent: o agent sobrescreve a física, então o empurrão é feito por ele
         NavMeshAgent agent = GetComponent<NavMeshAgent>();
@@ -135,23 +162,7 @@ public class EnemyLife : MonoBehaviour, IDamageable
     {
         // Distância fixa (o knockbackForce de cada prefab é um impulso de Rigidbody, em outra escala)
         float distance = Mathf.Clamp(direction.magnitude, 0.5f, 1.6f) * 0.65f; // ~0,65 (normal) / ~1 (espada)
-        Vector3 offset = new Vector3(direction.x, direction.y, 0f).normalized * distance;
-        Vector3 from = agent.nextPosition;
-
-        // Move a posição de simulação do agent (fica presa à malha: não atravessa parede).
-        // Não usa agent.Move: durante o hitstop o deltaTime é minúsculo e o agent calculava
-        // uma velocidade enorme e saía deslizando pelo mapa. Nem Warp: ele ignora o baseOffset
-        // por um quadro e o inimigo "pisca" para baixo.
-        float t = 0f;
-        while (t < knockbackDuration && agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh)
-        {
-            t += Time.deltaTime;
-            float k = Mathf.Clamp01(t / knockbackDuration);
-            k = 1f - (1f - k) * (1f - k); // sai rápido e freia
-            agent.nextPosition = from + offset * k;
-            agent.velocity = Vector3.zero;
-            yield return null;
-        }
+        yield return AgentPush.Push(agent, direction.normalized * distance, knockbackDuration);
     }
 
     private IEnumerator ResetVelocityAfterKnockback()

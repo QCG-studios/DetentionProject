@@ -219,6 +219,9 @@ public class PlayerInputReader : InputReader
         }
     }
 
+    /// <summary>Os controles do player estão ativos (desligados em diálogos, cutscenes e menus).</summary>
+    public bool IsPlayerActionEnabled => _inputasset != null && _inputasset.FindActionMap("Player").enabled;
+
     public void DisablePlayerAction()
     {
         _inputasset.FindActionMap("Player").Disable();

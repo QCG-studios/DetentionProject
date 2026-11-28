@@ -12,6 +12,11 @@ public class ProgressionAssets : ScriptableObject
     [Tooltip("Posição da Ronalda em relação à Laura no Campus Leste.")]
     public Vector2 ronaldaOffsetFromLaura = new Vector2(2.5f, 0f);
 
+    [Tooltip("Gabriela (missão dos orbes azuis), numa sala de aula dos Interiores da escola.")]
+    public GameObject gabrielaPrefab;
+    [Tooltip("Marcelo, irmão da Gabriela, que aparece cercado de slimes no Campus Leste durante a missão.")]
+    public GameObject marceloPrefab;
+
     [Tooltip("Espada que fica na sala do diretor (Interiores da escola).")]
     public GameObject swordPrefab;
     [Tooltip("Posição da espada na cena SchoolInteriors (sala do diretor, na frente da mesa).")]
@@ -33,6 +38,18 @@ public class ProgressionAssets : ScriptableObject
     public Sprite keyUseItem;
     public Sprite keyUltimate;
     public Sprite keyInteract;
+    public Sprite keyOrb;
+
+    [Header("Rainha: lacaio invocado na luta (Abelha Soldado)")]
+    public GameObject queenMinionPrefab;
+
+    [Header("Sons de tiros e explosões (grupo SoundEffects do mixer)")]
+    public UnityEngine.Audio.AudioMixerGroup sfxMixerGroup;
+    public AudioClip shotSound;      // ferrões e projéteis dos inimigos/chefes
+    public AudioClip rockSound;      // pedras do Golem (arremesso e queda)
+    public AudioClip slamSound;      // golpe pesado do Golem no chão
+    public AudioClip fireballSound;  // bola de fogo do player
+    public AudioClip orbSound;       // explosão do orbe azul
 
     [Header("Sons")]
     public AudioClip itemGetSound;

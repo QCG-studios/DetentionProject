@@ -6,7 +6,8 @@ public enum Mechanic
     Attack,
     Coffee,
     Fireball,
-    PushRocks
+    PushRocks,
+    Orbs
 }
 
 /// <summary>
@@ -65,6 +66,10 @@ public static class MechanicTutorial
                 key = a != null ? a.keyUltimate : null; gamepad = "RT"; title = "Bola de fogo";
                 text = "Lança uma bola de fogo na direção da mira.\nDepois de usar, espere o ícone do foguinho no HUD encher de novo.";
                 break;
+            case Mechanic.Orbs:
+                key = a != null ? a.keyOrb : null; gamepad = "LB"; title = "Orbe azul";
+                text = "Solta uma explosão em volta de você que afasta os inimigos (não causa dano).\nOs orbes do HUD só recarregam ao descansar numa cafeteira.";
+                break;
             case Mechanic.PushRocks:
                 key = a != null ? a.keyInteract : null; gamepad = "X"; title = "Empurrar pedras";
                 text = "Com o Núcleo do Golem, chegue perto das pedras que bloqueiam o caminho e interaja para empurrá-las.";
@@ -91,6 +96,10 @@ public static class MechanicTutorial
                 case Mechanic.Coffee:
                     PlayerItems items = player.GetComponent<PlayerItems>();
                     if (items != null) yield return items.DemoDrink();
+                    break;
+                case Mechanic.Orbs:
+                    PlayerOrbs orbs = player.GetComponent<PlayerOrbs>();
+                    if (orbs != null) orbs.DemoBlast();
                     break;
                 case Mechanic.Fireball:
                     PlayerUltimate ult = player.GetComponentInChildren<PlayerUltimate>();

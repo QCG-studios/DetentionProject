@@ -12,7 +12,11 @@ using UnityEngine;
 /// - Buffer de ataque: apertar perto do fim do golpe já encadeia o próximo;
 /// - Cada golpe tem um id (SwingId) para cada inimigo tomar no máximo 1 dano por golpe,
 ///   sem a espera de invencibilidade comer golpes seguidos;
-/// - Esquivar no meio do golpe não deixa mais a espada travada.
+/// - Esquivar no meio do golpe não deixa mais a espada travada;
+/// - Avanço só quando há um inimigo comum (não chefe) na mira: o player gruda nele;
+///   sem alvo o golpe sai parado;
+/// - A animação do golpe vira para a direção do ataque (cima, baixo ou lado);
+/// - Com controle, uma mira (GamepadAimReticle) segue o analógico direito.
 /// </summary>
 public class Sword : MonoBehaviour
 {
@@ -36,7 +40,7 @@ public class Sword : MonoBehaviour
     [SerializeField] private float moveSpeedWhileAttacking = 0.45f;
 
     [Header("Avanço e atração")]
-    [SerializeField] private float lungeDistance = 0.5f;
+    [Tooltip("Duração do avanço até o inimigo (só existe avanço quando há um alvo).")]
     [SerializeField] private float lungeDuration = 0.08f;
     [Tooltip("Distância máxima para o golpe grudar num inimigo.")]
     [SerializeField] private float magnetRange = 1.8f;
@@ -56,6 +60,7 @@ public class Sword : MonoBehaviour
     private SpriteRenderer playerSpriteRenderer;
     private SpriteRenderer weaponSpriteRenderer;
     private PlayerMovement movement;
+    private GamepadAimReticle reticle;
 
     private bool canAttack = true;
     private bool isAttacking = false;
@@ -65,12 +70,33 @@ public class Sword : MonoBehaviour
     private void OnEnable()
     {
         input.AttackEvent += OnAttack;
+        if (Reticle != null) Reticle.SetWeaponEnabled(true);
     }
 
     private void OnDisable()
     {
         input.AttackEvent -= OnAttack;
         ResetSwing(); // ex.: esquiva desativa a arma no meio do golpe
+        if (reticle != null) reticle.SetWeaponEnabled(false);
+    }
+
+    private void OnDestroy()
+    {
+        if (reticle != null) Destroy(reticle.gameObject);
+    }
+
+    /// <summary>Mira do controle (recriada se a troca de cena a destruiu).</summary>
+    private GamepadAimReticle Reticle
+    {
+        get
+        {
+            if (reticle == null && player != null)
+            {
+                reticle = GamepadAimReticle.Create(player.transform, Vector3.up * hitboxHeightOffset);
+                reticle.SetWeaponEnabled(isActiveAndEnabled);
+            }
+            return reticle;
+        }
     }
 
     private void OnAttack()
@@ -150,20 +176,27 @@ public class Sword : MonoBehaviour
         _swordAnimator.SetTrigger("Attack");
 
         // Mouse: mira no cursor. Controle: analógico direito (ou a direção do movimento).
-        Vector3 direction = AimDirection();
+        Vector2 direction = AimDirection();
 
-        // Atração: se tiver um inimigo perto e mais ou menos na direção da mira, o golpe vai nele
-        float lunge = lungeDistance;
+        // Atração: só com um inimigo comum (não chefe) perto e mais ou menos na direção da mira.
+        // A mira trava nele e o player avança até ficar colado (magnetStopDistance).
+        // Sem alvo válido não há avanço nenhum: o golpe sai parado.
+        float lunge = 0f;
         Vector2 body = player.transform.position + Vector3.up * hitboxHeightOffset;
         EnemyLife target = FindMagnetTarget(body, direction);
         if (target != null)
         {
-            Vector2 toTarget = (Vector2)target.transform.position - body;
-            direction = toTarget.normalized;
-            lunge = Mathf.Clamp(toTarget.magnitude - magnetStopDistance, 0f, lungeDistance * 2f);
+            Vector2 toTarget = TargetPoint(target) - body;
+            if (toTarget.sqrMagnitude > 0.0001f) direction = toTarget.normalized;
+            lunge = Mathf.Clamp(toTarget.magnitude - magnetStopDistance, 0f, magnetRange);
         }
 
-        if (direction.x > 0)
+        // Vira o player e a animação do golpe (cima/baixo/lado) para a direção do ataque
+        if (movement != null)
+        {
+            movement.FaceDirection(direction);
+        }
+        else if (direction.x > 0)
         {
             player.transform.eulerAngles = new Vector2(0f, 0f);
         }
@@ -189,6 +222,7 @@ public class Sword : MonoBehaviour
         StartCoroutine(SwingRoutine());
     }
 
+    /// <summary>Inimigo comum mais perto dentro do alcance e do ângulo da mira (chefes nunca).</summary>
     private EnemyLife FindMagnetTarget(Vector2 from, Vector2 aim)
     {
         EnemyLife best = null;
@@ -197,12 +231,33 @@ public class Sword : MonoBehaviour
         {
             EnemyLife e = c.GetComponentInParent<EnemyLife>();
             if (e == null || !e.isActiveAndEnabled || e.IsDefeated) continue;
-            Vector2 to = (Vector2)e.transform.position - from;
-            if (to.sqrMagnitude < 0.0001f) continue;
-            if (Vector2.Angle(aim, to) > magnetAngle) continue;
-            if (to.magnitude < bestDist) { bestDist = to.magnitude; best = e; }
+            if (IsBoss(e)) continue; // chefe: golpe normal, sem grudar
+            Vector2 to = TargetPoint(e) - from;
+            float dist = to.magnitude;
+            if (dist > magnetRange) continue;
+            if (dist > 0.0001f && Vector2.Angle(aim, to) > magnetAngle) continue;
+            if (dist < bestDist) { bestDist = dist; best = e; }
         }
         return best;
+    }
+
+    private static bool IsBoss(EnemyLife e)
+    {
+        return e is BossLife ||
+               e.GetComponentInParent<BossController>() != null ||
+               e.GetComponentInChildren<BossController>() != null;
+    }
+
+    /// <summary>Centro do corpo do inimigo (colisor dele), ou a posição, se não tiver colisor.</summary>
+    private static Vector2 TargetPoint(EnemyLife e)
+    {
+        Collider2D col = null;
+        foreach (Collider2D c in e.GetComponents<Collider2D>())
+        {
+            if (!c.enabled) continue;
+            if (col == null || (col.isTrigger && !c.isTrigger)) col = c; // prefere o colisor sólido
+        }
+        return col != null ? (Vector2)col.bounds.center : (Vector2)e.transform.position;
     }
 
     /// <summary>Golpe de demonstração (tutorial), na direção da mira atual.</summary>
@@ -254,6 +309,9 @@ public class Sword : MonoBehaviour
 
     private Vector2 AimDirection()
     {
+        // Analógico direito (o mesmo que move a mira do controle)
+        if (Reticle != null && Reticle.TryGetAim(out Vector2 stickAim)) return stickAim;
+
         Vector2 fallback = movement != null ? movement.LastDirection : Vector2.right;
         // mira a partir do corpo do player (não do pé)
         return GamepadSupport.GetAimDirection(player.transform.position + Vector3.up * hitboxHeightOffset, fallback);

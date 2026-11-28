@@ -180,48 +180,6 @@ TextureImporter:
       indices: 
       edges: []
       weights: []
-    - serializedVersion: 2
-      name: Otton_4
-      rect:
-        serializedVersion: 2
-        x: 192
-        y: 0
-        width: 48
-        height: 48
-      alignment: 9
-      pivot: {x: 0.5, y: 0.39}
-      border: {x: 0, y: 0, z: 0, w: 0}
-      outline: []
-      physicsShape: []
-      tessellationDetail: 0
-      bones: []
-      spriteID: eabc0de8ac093e049b7f734e10dff629
-      internalID: 533038928
-      vertices: []
-      indices: 
-      edges: []
-      weights: []
-    - serializedVersion: 2
-      name: Otton_5
-      rect:
-        serializedVersion: 2
-        x: 240
-        y: 0
-        width: 48
-        height: 48
-      alignment: 9
-      pivot: {x: 0.5, y: 0.39}
-      border: {x: 0, y: 0, z: 0, w: 0}
-      outline: []
-      physicsShape: []
-      tessellationDetail: 0
-      bones: []
-      spriteID: eabf7a56710d5604f85d241d4611daa2
-      internalID: 1979848638
-      vertices: []
-      indices: 
-      edges: []
-      weights: []
     outline: []
     physicsShape: []
     bones: []
@@ -237,8 +195,6 @@ TextureImporter:
       Otton_1: 43945471
       Otton_2: -1206465024
       Otton_3: -1016884785
-      Otton_4: 533038928
-      Otton_5: 1979848638
   mipmapLimitGroupName: 
   pSDRemoveMatte: 0
   userData: 

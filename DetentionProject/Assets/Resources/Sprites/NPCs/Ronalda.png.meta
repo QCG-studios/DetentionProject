@@ -180,48 +180,6 @@ TextureImporter:
       indices: 
       edges: []
       weights: []
-    - serializedVersion: 2
-      name: Ronalda_4
-      rect:
-        serializedVersion: 2
-        x: 192
-        y: 0
-        width: 48
-        height: 48
-      alignment: 9
-      pivot: {x: 0.5, y: 0.39}
-      border: {x: 0, y: 0, z: 0, w: 0}
-      outline: []
-      physicsShape: []
-      tessellationDetail: 0
-      bones: []
-      spriteID: 3e3ef544f716b224495a9aa9df39a81c
-      internalID: -902057503
-      vertices: []
-      indices: 
-      edges: []
-      weights: []
-    - serializedVersion: 2
-      name: Ronalda_5
-      rect:
-        serializedVersion: 2
-        x: 240
-        y: 0
-        width: 48
-        height: 48
-      alignment: 9
-      pivot: {x: 0.5, y: 0.39}
-      border: {x: 0, y: 0, z: 0, w: 0}
-      outline: []
-      physicsShape: []
-      tessellationDetail: 0
-      bones: []
-      spriteID: c36ac1ab1aadefc4486da26d67e331ad
-      internalID: 168971935
-      vertices: []
-      indices: 
-      edges: []
-      weights: []
     outline: []
     physicsShape: []
     bones: []
@@ -237,8 +195,6 @@ TextureImporter:
       Ronalda_1: -85430337
       Ronalda_2: -1096907030
       Ronalda_3: -354577077
-      Ronalda_4: -902057503
-      Ronalda_5: 168971935
   mipmapLimitGroupName: 
   pSDRemoveMatte: 0
   userData: 

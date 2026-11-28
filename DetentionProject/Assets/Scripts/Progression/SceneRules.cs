@@ -26,6 +26,9 @@ public static class SceneRules
         {
             case nameof(Loader.Scene.FirstFloor):
                 AddQuestGiver(scene, "Alice", QuestNpc.Alice);
+                // Marcelo (irmão da Gabriela) sai da escola depois da missão da Alice e só volta quando é salvo
+                GameObject marceloInSchool = FindInScene(scene, "Marcelo");
+                if (marceloInSchool != null && MarceloRescue.IsAwayFromSchool) marceloInSchool.SetActive(false);
                 QuestSlimes.Spawn(); // se o player saiu no meio da missão, os slimes voltam
                 PlaceCafeteriaNear(scene, FindQuestNpc(QuestNpc.Alice), new Vector2(-2.6f, 0.4f));
                 foreach (ProgressLock l in LockTransitions(scene, "",
@@ -39,6 +42,7 @@ public static class SceneRules
 
             case nameof(Loader.Scene.SchoolInteriors):
                 LockStairsToDungeon(scene);
+                SpawnGabriela(scene);
                 DirectorOffice.Ransack(scene);
                 SpawnSword(scene);
                 break;
@@ -46,6 +50,7 @@ public static class SceneRules
             case nameof(Loader.Scene.EastCampus):
                 GameObject laura = AddQuestGiver(scene, "Laura", QuestNpc.Laura);
                 SpawnRonalda(scene, laura);
+                SpawnMarceloInCampus(scene);
                 PlaceCafeteriaNear(scene, laura, new Vector2(-2.6f, 0f));
                 break;
 
@@ -215,6 +220,72 @@ public static class SceneRules
         if (interaction != null)
             interaction.gameObject.AddComponent<QuestGiver>().npc = QuestNpc.Ronalda;
         QuestMarker.Attach(ronalda, QuestNpc.Ronalda);
+    }
+
+    /// <summary>Gabriela (missão dos orbes azuis) numa sala de aula: a da porta de baixo à direita.</summary>
+    private static void SpawnGabriela(Scene scene)
+    {
+        ProgressionAssets assets = ProgressionAssets.Instance;
+        if (assets == null || assets.gabrielaPrefab == null || FindInScene(scene, "Gabriela") != null) return;
+
+        Vector3 desired = Vector3.zero;
+        bool found = false;
+        foreach (MapTransition t in Object.FindObjectsOfType<MapTransition>())
+            if (t.gameObject.scene == scene && t.name == "SchoolExitTransition (2)")
+            {
+                desired = t.transform.position + new Vector3(0, 4.5f, 0);
+                found = true;
+            }
+        if (!found) return;
+
+        Vector3 pos = Cafeteria.FindFreeCell(scene, desired, false, false);
+        GameObject gabriela = Object.Instantiate(assets.gabrielaPrefab, pos, Quaternion.identity);
+        gabriela.name = "Gabriela";
+        gabriela.SetActive(true); // o prefab variante está salvo desativado
+        SceneManager.MoveGameObjectToScene(gabriela, scene);
+        AttachQuest(gabriela, QuestNpc.Gabriela);
+    }
+
+    /// <summary>Durante a missão da Gabriela, o Marcelo está cercado de slimes no Campus Leste.</summary>
+    private static void SpawnMarceloInCampus(Scene scene)
+    {
+        ProgressionAssets assets = ProgressionAssets.Instance;
+        if (GameProgress.Data.gabrielaStep != GabrielaStep.FindMarcelo) return;
+        if (assets == null || assets.marceloPrefab == null) return;
+
+        // No caminho da Laura até a caverna, longe o bastante da Laura (a luta não pode cair em cima dela)
+        GameObject laura = FindQuestNpc(QuestNpc.Laura);
+        Vector3 from = laura != null ? laura.transform.position : Vector3.zero;
+        Vector3 cave = from + Vector3.right * 10f;
+        foreach (MapTransition t in Object.FindObjectsOfType<MapTransition>())
+            if (t.gameObject.scene == scene && t.Destination == Loader.Scene.Cave) cave = t.transform.position;
+        Vector3 dir = (cave - from).normalized;
+        Vector3 pos = Cafeteria.FindFreeCell(scene, from + dir * 10f, false, false);
+        foreach (float distance in new[] { 10f, 13f, 8f, 16f, 19f })
+        {
+            Vector3 candidate = Cafeteria.FindFreeCell(scene, from + dir * distance, false, false);
+            bool onMesh = UnityEngine.AI.NavMesh.SamplePosition(candidate, out _, 1f, UnityEngine.AI.NavMesh.AllAreas);
+            if (Vector2.Distance(candidate, from) >= 6f && onMesh) { pos = candidate; break; }
+        }
+        GameObject marcelo = Object.Instantiate(assets.marceloPrefab, pos, Quaternion.identity);
+        marcelo.name = "Marcelo";
+        marcelo.SetActive(true); // o prefab variante está salvo desativado
+        SceneManager.MoveGameObjectToScene(marcelo, scene);
+        AttachQuest(marcelo, QuestNpc.Marcelo);
+        MarceloRescue.SpawnSlimes(scene, pos);
+    }
+
+    private static void AttachQuest(GameObject npcRoot, QuestNpc npc)
+    {
+        NPCInteraction interaction = npcRoot.GetComponentInChildren<NPCInteraction>();
+        if (interaction != null)
+        {
+            QuestGiver giver = interaction.GetComponent<QuestGiver>();
+            if (giver == null) giver = interaction.gameObject.AddComponent<QuestGiver>();
+            giver.npc = npc;
+            RouteInteractionThroughNpc(npcRoot.transform, interaction);
+        }
+        QuestMarker.Attach(npcRoot, npc);
     }
 
     private static System.Collections.Generic.List<ProgressLock> LockTransitions(Scene scene, string message, Loader.Scene[] destinations, params ProgressRequirement[] reqs)

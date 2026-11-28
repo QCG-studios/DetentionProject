@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Cinemachine;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// Cutscene de obtenção de item principal (TCC 3.2.4): barras de cinema, câmera vai até
@@ -12,13 +13,36 @@ using UnityEngine.Rendering.Universal;
 /// </summary>
 public class ItemCutscene : MonoBehaviour
 {
+    /// <summary>O que aparece na cutscene (itens da Carteira ou outros, como os orbes azuis).</summary>
+    public class Entry
+    {
+        public Sprite sprite;
+        public string name;
+        public string description;
+        public string effect;
+        public Mechanic? mechanic;
+    }
+
     private static ItemCutscene runner;
-    private readonly Queue<(KeyItem item, Vector3 source)> queue = new Queue<(KeyItem, Vector3)>();
+    private readonly Queue<(Entry item, Vector3 source)> queue = new Queue<(Entry, Vector3)>();
 
     public static bool IsPlaying => runner != null && (runner.playing || runner.queue.Count > 0);
     private bool playing;
 
     public static void Play(KeyItem item, Vector3 source)
+    {
+        KeyItems.Info info = KeyItems.Get(item);
+        Play(new Entry
+        {
+            sprite = KeyItems.GetSprite(item),
+            name = info.name,
+            description = info.description,
+            effect = info.effect,
+            mechanic = MechanicTutorial.ForItem(item),
+        }, source);
+    }
+
+    public static void Play(Entry item, Vector3 source)
     {
         if (runner == null)
         {
@@ -41,27 +65,41 @@ public class ItemCutscene : MonoBehaviour
         playing = false;
     }
 
-    private IEnumerator PlayOne(KeyItem item, Vector3 source)
+    private IEnumerator PlayOne(Entry item, Vector3 source)
     {
         GameObject player = GameObject.FindGameObjectWithTag("Player");
         PlayerLife life = player != null ? player.GetComponent<PlayerLife>() : null;
         PlayerInputReader input = life != null ? life.input : null;
         if (input != null) input.DisablePlayerAction();
+        Scene startScene = SceneManager.GetActiveScene();
+        GameObject shown = null, focus = null;
+
+        // Se a cena mudar no meio (morte, troca de mapa), a cutscene é encerrada sem erro
+        bool Aborted() => SceneManager.GetActiveScene() != startScene;
+        void Cleanup()
+        {
+            if (shown != null) Destroy(shown);
+            if (focus != null) Destroy(focus);
+            GameUI.Instance.CancelDialogue();
+            GameUI.Instance.SetLetterbox(false);
+            if (input != null) input.EnablePlayerAction();
+        }
 
         GameUI.Instance.SetLetterbox(true);
 
         // Câmera desliza até a origem do item
         List<CinemachineVirtualCamera> cams = new List<CinemachineVirtualCamera>(FindObjectsOfType<CinemachineVirtualCamera>());
-        GameObject focus = new GameObject("ItemCutsceneFocus");
+        focus = new GameObject("ItemCutsceneFocus");
         focus.transform.position = player != null ? player.transform.position : source;
         foreach (CinemachineVirtualCamera cam in cams) cam.Follow = focus.transform;
         yield return Move(focus.transform, source, 0.7f);
+        if (Aborted()) { Cleanup(); yield break; }
 
         // Item surge e sobe brilhando
-        GameObject shown = new GameObject("ItemShown");
+        shown = new GameObject("ItemShown");
         shown.transform.position = source;
         SpriteRenderer sr = shown.AddComponent<SpriteRenderer>();
-        sr.sprite = KeyItems.GetSprite(item);
+        sr.sprite = item.sprite;
         SpriteRenderer reference = player != null ? player.GetComponent<SpriteRenderer>() : null;
         if (reference != null)
         {
@@ -82,6 +120,7 @@ public class ItemCutscene : MonoBehaviour
 
         for (float t = 0; t < 1.1f; t += Time.deltaTime)
         {
+            if (Aborted() || shown == null) { Cleanup(); yield break; }
             float k = Mathf.SmoothStep(0, 1, t / 1.1f);
             shown.transform.position = source + Vector3.up * Mathf.Lerp(0.2f, 1.4f, k);
             shown.transform.localScale = baseScale * Mathf.Lerp(0.2f, 1f, k);
@@ -90,13 +129,13 @@ public class ItemCutscene : MonoBehaviour
         }
 
         // Nome e descrição na caixa de diálogo do jogo, com o item flutuando
-        KeyItems.Info info = KeyItems.Get(item);
         bool done = false;
-        GameUI.Instance.ShowDialogue("Você obteve: " + info.name, new List<string> { info.description, info.effect }, () => done = true);
+        GameUI.Instance.ShowDialogue("Você obteve: " + item.name, new List<string> { item.description, item.effect }, () => done = true);
         float bob = 0f;
         Vector3 top = shown.transform.position;
         while (!done)
         {
+            if (Aborted() || shown == null) { Cleanup(); yield break; }
             bob += Time.deltaTime;
             shown.transform.position = top + Vector3.up * Mathf.Sin(bob * 3f) * 0.08f;
             glow.intensity = 1.2f + Mathf.Sin(bob * 5f) * 0.25f;
@@ -109,6 +148,7 @@ public class ItemCutscene : MonoBehaviour
         StartCoroutine(Move(focus.transform, player != null ? player.transform.position : source, 0.5f));
         for (float t = 0; t < 0.5f && player != null; t += Time.deltaTime)
         {
+            if (Aborted() || shown == null) { Cleanup(); yield break; }
             float k = t / 0.5f;
             shown.transform.position = Vector3.Lerp(start, player.transform.position + Vector3.up * 0.5f, k * k);
             shown.transform.localScale = baseScale * Mathf.Lerp(1f, 0.3f, k);
@@ -122,8 +162,7 @@ public class ItemCutscene : MonoBehaviour
         GameUI.Instance.SetLetterbox(false);
         yield return new WaitForSeconds(0.4f);
 
-        Mechanic? mechanic = MechanicTutorial.ForItem(item);
-        if (mechanic.HasValue) yield return MechanicTutorial.Run(mechanic.Value);
+        if (item.mechanic.HasValue && !Aborted()) yield return MechanicTutorial.Run(item.mechanic.Value);
 
         if (input != null) input.EnablePlayerAction();
     }

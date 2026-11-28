@@ -14,6 +14,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   ronaldaPrefab: {fileID: 5365864347362959468, guid: 5b4f4b0776f6caf4f85586fba04117c9, type: 3}
   ronaldaOffsetFromLaura: {x: 2.5, y: 0}
+  gabrielaPrefab: {fileID: 6684040053069402416, guid: 06647d7ad14e3ce4abb823b360a6b8a2, type: 3}
+  marceloPrefab: {fileID: 5836545602278339803, guid: 5f8b376772929aa4e82fdd4aa8ce0855, type: 3}
   swordPrefab: {fileID: 7056042118500553386, guid: b83acc8f00538694a8857026506c4a77, type: 3}
   swordPosition: {x: -15.5, y: 41.5}
   slimePrefab: {fileID: 8528620333845963381, guid: f65918c7edc8ed8408f117720e8981de, type: 3}
@@ -21,6 +23,13 @@ MonoBehaviour:
   playerPrefab: {fileID: 8462918584066463690, guid: aa7d4ae5bbd60e447987152d3bec90a1, type: 3}
   soundManagerPrefab: {fileID: 9084391416445031982, guid: cabb164b71de90a428e16c498012e6bb, type: 3}
   cafeteriaSize: {x: 1, y: 1.5}
+  queenMinionPrefab: {fileID: 3380907391798982308, guid: 00b1bd506b4c78b4aa8f43c02c697a80, type: 3}
+  sfxMixerGroup: {fileID: -4717263993471552668, guid: 4e33a688a3ad3234ea8c1d2b452e5c2b, type: 2}
+  shotSound: {fileID: 8300000, guid: f11db4559b3ffff45b62e9327fc5535d, type: 3}
+  rockSound: {fileID: 8300000, guid: b7f8695cf65a4f24eb37544298821146, type: 3}
+  slamSound: {fileID: 8300000, guid: b7f8695cf65a4f24eb37544298821146, type: 3}
+  fireballSound: {fileID: 8300000, guid: a652877b012108e41871f867ada9f176, type: 3}
+  orbSound: {fileID: 8300000, guid: 1d74880bed4586644a16a79a2d9dc8af, type: 3}
   itemGetSound: {fileID: 8300000, guid: d654174ef194bd7479bf4b8d8f753318, type: 3}
   uiMoveSound: {fileID: 8300000, guid: 35cf7766e9e2aa542811e896fde57989, type: 3}
   walletOpenSound: {fileID: 8300000, guid: b83bf8726a7fac349a54389f0c57cda6, type: 3}
@@ -32,3 +41,4 @@ MonoBehaviour:
   keyUseItem: {fileID: 21300000, guid: 763c3249060939b41b3b4043afb2f0b2, type: 3}
   keyUltimate: {fileID: 21300000, guid: d9e9f0ea667c9b143b8bbb6eacef2e19, type: 3}
   keyInteract: {fileID: 21300000, guid: f689bb50c34a9ea46a114e7cffbfbf2c, type: 3}
+  keyOrb: {fileID: 21300000, guid: 0753f0df2a054504b872a03f643c5888, type: 3}

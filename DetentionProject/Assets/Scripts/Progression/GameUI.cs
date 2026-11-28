@@ -51,6 +51,15 @@ public class GameUI : MonoBehaviour
     private TMP_Text sceneQuestText;
     private GameObject sceneQuests;
     private GameObject sceneHudItems;
+    // Esferas azuis do HUD (//spheres_grid: sphere, sphere (1)..(4)) = orbes azuis
+    private readonly Image[] sceneOrbs = new Image[5];
+    private Sprite orbSprite;
+
+    /// <summary>Desenho da esfera azul do HUD (usado na cutscene dos orbes).</summary>
+    public Sprite OrbSprite
+    {
+        get { FindSceneElements(); return orbSprite; }
+    }
     private Image sceneCoffeeIcon;
     private TMP_Text sceneCoffeeAmount;
     private GameObject sceneUltimateSlot;
@@ -379,6 +388,7 @@ public class GameUI : MonoBehaviour
         sceneUltimateIcon = sceneUltimateCooldown = null;
         sceneQuestText = sceneCoffeeAmount = sceneNpcName = sceneNpcText = null;
         sceneCoffeeIcon = null;
+        for (int i = 0; i < sceneOrbs.Length; i++) sceneOrbs[i] = null;
 
         foreach (GameObject root in scene.GetRootGameObjects())
         {
@@ -399,6 +409,15 @@ public class GameUI : MonoBehaviour
                     case "ultimate_slot":
                         sceneUltimateSlot = t.gameObject;
                         SetupUltimateSlot(t);
+                        break;
+                    case "sphere":
+                    case "sphere (1)":
+                    case "sphere (2)":
+                    case "sphere (3)":
+                    case "sphere (4)":
+                        int index = t.name == "sphere" ? 0 : t.name[8] - '0';
+                        sceneOrbs[index] = t.GetComponent<Image>();
+                        if (sceneOrbs[index] != null && orbSprite == null) orbSprite = sceneOrbs[index].sprite;
                         break;
                     case "NpcContainer":
                         sceneNpcContainer = t.gameObject;
@@ -485,6 +504,16 @@ public class GameUI : MonoBehaviour
                     sceneCoffeeIcon.transform.localScale = Vector3.one * 1.3f * (1f + coffeePulse * 0.2f);
                 }
             }
+        }
+
+        // Orbes azuis: só aparecem os que o player tem (até 3); os gastos ficam apagados
+        for (int i = 0; i < sceneOrbs.Length; i++)
+        {
+            Image orb = sceneOrbs[i];
+            if (orb == null) continue;
+            bool show = i < d.orbsOwned && !cutscene;
+            if (orb.gameObject.activeSelf != show) orb.gameObject.SetActive(show);
+            if (show) orb.color = i < d.orbCharges ? Color.white : new Color(0.25f, 0.25f, 0.35f, 0.85f);
         }
 
         if (sceneUltimateSlot != null)

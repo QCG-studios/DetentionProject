@@ -165,6 +165,8 @@ public class ProgressionManager : MonoBehaviour
 
             if (player.GetComponent<PlayerItems>() == null)
                 player.AddComponent<PlayerItems>();
+            if (player.GetComponent<PlayerOrbs>() == null)
+                player.AddComponent<PlayerOrbs>();
 
             PlacePlayer(player, scene);
 
@@ -173,6 +175,7 @@ public class ProgressionManager : MonoBehaviour
                 PlayerLife life = player.GetComponent<PlayerLife>();
                 if (life != null) life.Revive();
                 PlayerItems.RefillCoffee();
+                PlayerOrbs.Refill();
             }
         }
         reviving = false;

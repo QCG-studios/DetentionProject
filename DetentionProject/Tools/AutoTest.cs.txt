@@ -37,6 +37,8 @@ public class AutoTest : MonoBehaviour
     {
         outDir = pendingDir;
         Application.runInBackground = true;
+        // A janela de teste pode perder o foco (uso normal do PC): o Input System não pode ignorar o teclado
+        InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
         Directory.CreateDirectory(outDir);
         Application.logMessageReceived += (msg, stack, type) =>
         {
@@ -127,8 +129,110 @@ public class AutoTest : MonoBehaviour
         }
     }
 
+    private static bool menusOnly;
+
+    // Modo só de menus:  Detention.exe -autotest <pasta> -menus
+    private IEnumerator MenusOnly()
+    {
+        yield return Wait(2f);
+        yield return Shot("menu");
+        yield return Press(Key.DownArrow);
+        yield return Wait(0.3f);
+        yield return Shot("menu_navegando");
+        Loader.Load(Loader.Scene.PlayerSelection);
+        float t = 0;
+        while (SceneManager.GetActiveScene().name != "PlayerSelection" && t < 20f) { t += Time.unscaledDeltaTime; yield return null; }
+        yield return Wait(1.5f);
+        yield return Shot("selecao_nenhum");
+        InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(Key.LeftArrow));
+        yield return Wait(1.2f);
+        yield return Shot("selecao_esquerda");
+        InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(Key.RightArrow));
+        yield return Wait(1.2f);
+        yield return Shot("selecao_direita");
+        InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
+        yield return Wait(0.5f);
+        Log($"Menus: erros={errors}");
+        Application.Quit();
+    }
+
+    // Cenários curtos:  Detention.exe -autotest <pasta> -scenario rainha
+    private IEnumerator Scenario(string name)
+    {
+        yield return Wait(1.5f);
+        SaveManager.SavePlayerData(new PlayerData("Andre", true));
+        GameProgress.ResetProgress();
+        ProgressionManager.ResetSession();
+        if (name == "rainha") yield return ScenarioQueen();
+        Log($"FIM cenário {name}. Erros: {errors}");
+        yield return Wait(0.5f);
+        Application.Quit();
+    }
+
+    private IEnumerator ScenarioQueen()
+    {
+        yield return LoadScene(Loader.Scene.QueenBeeBattle, 1);
+        GameObject queen = FindByName("QueenBee");
+        if (queen == null) { Log("Rainha não encontrada"); yield break; }
+        Teleport(queen.transform.position + new Vector3(0, -6f, 0));
+        var seen = new HashSet<EnemyLife>();
+        var lastPos = new Dictionary<EnemyLife, Vector3>();
+        int jumps = 0;
+        float t0 = Time.realtimeSinceStartup;
+        int shot = 0;
+        while (Time.realtimeSinceStartup - t0 < 22f)
+        {
+            HealPlayer();
+            foreach (EnemyLife e in FindObjectsOfType<EnemyLife>())
+            {
+                if (e is BossLife) continue;
+                if (seen.Add(e))
+                {
+                    Log($"   lacaio: {e.name} em {e.transform.position}");
+                    DrawColliders(e.gameObject);
+                }
+                if (lastPos.TryGetValue(e, out Vector3 lp))
+                {
+                    float d = Vector2.Distance(lp, e.transform.position);
+                    if (d > 0.3f && jumps < 25)
+                    {
+                        jumps++;
+                        Animator an = e.GetComponent<Animator>();
+                        string state = an != null ? an.GetCurrentAnimatorClipInfo(0).Length > 0 ? an.GetCurrentAnimatorClipInfo(0)[0].clip.name : "-" : "-";
+                        var ag = e.GetComponent<UnityEngine.AI.NavMeshAgent>();
+                        Log($"   SALTO {e.name}: {d:0.00} ({lp} -> {e.transform.position}) clip={state} agentVel={(ag != null ? ag.velocity.magnitude : 0):0.0} timeScale={Time.timeScale}");
+                    }
+                }
+                lastPos[e] = e.transform.position;
+            }
+            // De vez em quando o player bate na abelha mais perto (golpe de verdade, com o mouse)
+            if (Time.frameCount % 90 == 0)
+            {
+                EnemyLife near = null;
+                foreach (EnemyLife e in seen) if (e != null && !e.IsDefeated && (near == null || Vector2.Distance(e.transform.position, Player.transform.position) < Vector2.Distance(near.transform.position, Player.transform.position))) near = e;
+                if (near != null)
+                {
+                    Teleport(near.transform.position + new Vector3(-1.2f, 0, 0));
+                    yield return MouseAt(near.transform.position, false);
+                    yield return MouseAt(near.transform.position, true);
+                    yield return null;
+                    yield return MouseAt(near.transform.position, false);
+                    if (shot < 4) { shot++; yield return Shot("rainha_golpe_abelha_" + shot); }
+                }
+            }
+            yield return null;
+        }
+        yield return Shot("rainha_fim");
+        foreach (var kv in GameSfx.PlayCount) Log($"   som '{kv.Key}': {kv.Value}x");
+        Log($"Lacaios vistos: {seen.Count} | saltos > 0,3 por quadro: {jumps}");
+    }
+
     private IEnumerator Start()
     {
+        string[] cl = System.Environment.GetCommandLineArgs();
+        for (int i = 0; i < cl.Length - 1; i++) if (cl[i] == "-scenario") { yield return Scenario(cl[i + 1]); yield break; }
+        foreach (string arg in cl) if (arg == "-menus") menusOnly = true;
+        if (menusOnly) { yield return MenusOnly(); yield break; }
         yield return Wait(2f);
         yield return Shot("menu");
 
@@ -152,9 +256,7 @@ public class AutoTest : MonoBehaviour
         if (exit != null)
         {
             Vector3 back = Player.transform.position;
-            Teleport(exit.transform.position);
-            yield return Wait(0.6f);
-            yield return Shot("saida_bloqueada");
+            yield return WalkInto(exit.gameObject, back, "saida_bloqueada");
             Log("Ainda no FirstFloor depois de tentar sair: " + (SceneManager.GetActiveScene().name == "FirstFloor"));
             Teleport(back);
             yield return Wait(0.5f);
@@ -297,8 +399,26 @@ public class AutoTest : MonoBehaviour
             InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
             yield return null;
             Log($"GOLPE: avanço={Vector3.Distance(p0, pLunge):0.00} (dir {(pLunge - p0).normalized}) | quadros travado={lockedFrames} | deslocamento em Y segurando S durante a trava={(pEnd.y - pLunge.y):0.00} | depois da trava={(pAfter.y - pEnd.y):0.00}");
+            Animator pan = Player.GetComponent<Animator>();
+            if (pan != null) Log($"GOLPE: animação LastHorizontal={pan.GetFloat("LastHorizontal"):0.0} LastVertical={pan.GetFloat("LastVertical"):0.0} (slime à direita do player)");
             Log($"GOLPE: slime vida {hp0} -> {(tl != null ? hpField.GetValue(tl) : "morto")} | knockback={(target != null ? Vector3.Distance(s0, target.transform.position).ToString("0.00") : "-")} | menor timeScale (hitstop)={minScale}");
             yield return Shot("golpe_depois");
+        }
+
+        // Golpe no vazio, para cima: não pode avançar
+        {
+            if (alice != null) Teleport(alice.transform.position + new Vector3(4f, -2.5f, 0));
+            yield return Wait(0.4f);
+            Vector3 q0 = Player.transform.position;
+            yield return MouseAt(q0 + new Vector3(0, 3f, 0), false);
+            yield return MouseAt(q0 + new Vector3(0, 3f, 0), true);
+            yield return Wait(0.05f);
+            yield return MouseAt(q0 + new Vector3(0, 3f, 0), false);
+            yield return Wait(0.15f);
+            Animator pan2 = Player.GetComponent<Animator>();
+            Log($"GOLPE NO VAZIO (para cima): deslocamento={Vector3.Distance(q0, Player.transform.position):0.00} LastVertical={(pan2 != null ? pan2.GetFloat("LastVertical") : 0):0.0}");
+            yield return Shot("golpe_para_cima");
+            yield return Wait(0.5f);
         }
 
         foreach (QuestSlimeMarker s in FindObjectsOfType<QuestSlimeMarker>())
@@ -372,6 +492,19 @@ public class AutoTest : MonoBehaviour
         pl = Player != null ? Player.GetComponent<PlayerLife>() : null;
         Log($"Depois de morrer: cena={SceneManager.GetActiveScene().name} vivo={(pl != null && !pl.IsDead)}");
 
+        // ---- Gabriela: 1º orbe azul ----
+        yield return LoadScene(Loader.Scene.SchoolInteriors);
+        yield return TalkToNpc("Gabriela", "gabriela_1");
+        yield return Wait(2.2f);
+        yield return Shot("cutscene_orbe");
+        yield return AdvanceUntilTutorial();
+        yield return Wait(1.3f);
+        yield return Shot("tutorial_orbe");
+        yield return AdvanceAll();
+        Log($"Gabriela 1: passo={GameProgress.Data.gabrielaStep} orbes={GameProgress.Data.orbsOwned} cargas={GameProgress.Data.orbCharges}");
+        yield return Wait(0.5f);
+        yield return Shot("hud_1_orbe");
+
         // ---- Campus Leste: Laura, Ronalda, cafeteira ----
         yield return LoadScene(Loader.Scene.EastCampus, 1);
         LogMarkers();
@@ -427,6 +560,63 @@ public class AutoTest : MonoBehaviour
         }
         yield return CheckCafeteria("campus_leste");
 
+        // ---- Marcelo cercado de slimes ----
+        GameObject marceloCampus = FindByName("Marcelo");
+        MarceloSlimeMarker[] mslimes = FindObjectsOfType<MarceloSlimeMarker>();
+        Log($"Marcelo no Campus Leste: {(marceloCampus != null ? marceloCampus.transform.position.ToString() : "NÃO")} | slimes: {mslimes.Length}");
+        if (marceloCampus != null)
+        {
+            Teleport(marceloCampus.transform.position + new Vector3(0, -2.6f, 0));
+            yield return Wait(0.8f);
+            yield return Shot("marcelo_cercado");
+            // Orbe azul de verdade (tecla Q): os slimes são empurrados
+            var before = new Dictionary<MarceloSlimeMarker, Vector3>();
+            foreach (MarceloSlimeMarker m in mslimes) before[m] = m.transform.position;
+            int c0 = GameProgress.Data.orbCharges;
+            yield return Press(Key.Q);
+            yield return Wait(0.15f);
+            yield return Shot("orbe_explosao");
+            yield return Wait(0.4f);
+            foreach (MarceloSlimeMarker m in mslimes)
+                if (m != null) Log($"   orbe empurrou {m.name}: {Vector3.Distance(before[m], m.transform.position):0.00} (dist ao player {Vector3.Distance(m.transform.position, Player.transform.position):0.00})");
+            Log($"Orbe usado: cargas {c0} -> {GameProgress.Data.orbCharges}");
+            foreach (MarceloSlimeMarker m in FindObjectsOfType<MarceloSlimeMarker>())
+            {
+                EnemyLife l = m.GetComponent<EnemyLife>();
+                for (int i = 0; i < 25 && l != null; i++) { l.TakeDamage(1, Vector2.zero); HealPlayer(); yield return Wait(0.5f); }
+            }
+            yield return Wait(1f);
+            Log($"Slimes do Marcelo derrotados: {GameProgress.Data.marceloSlimeKills}/{GameProgress.MarceloSlimes}");
+            yield return TalkToNpc("Marcelo", "marcelo_dialogo");
+            yield return Wait(2.2f);
+            yield return Shot("cutscene_orbe_2");
+            yield return AdvanceAll();
+            yield return Wait(1.5f);
+            Log($"Marcelo: passo={GameProgress.Data.gabrielaStep} orbes={GameProgress.Data.orbsOwned} cargas={GameProgress.Data.orbCharges} | Marcelo ainda no campus: {FindByName("Marcelo") != null}");
+            yield return Shot("hud_2_orbes");
+        }
+
+        // ---- Gabriela: 3º orbe; Marcelo de volta ao corredor ----
+        yield return LoadScene(Loader.Scene.SchoolInteriors);
+        yield return TalkToNpc("Gabriela", "gabriela_3");
+        yield return Wait(2.2f);
+        yield return AdvanceAll();
+        Log($"Gabriela 3: passo={GameProgress.Data.gabrielaStep} orbes={GameProgress.Data.orbsOwned} cargas={GameProgress.Data.orbCharges}");
+        yield return LoadScene(Loader.Scene.FirstFloor);
+        GameObject marceloBack = FindByName("Marcelo");
+        Log("Marcelo de volta ao corredor: " + (marceloBack != null && marceloBack.activeInHierarchy));
+        GameProgress.Data.orbCharges = 0;
+        Cafeteria cafOrb = FindObjectOfType<Cafeteria>();
+        if (cafOrb != null)
+        {
+            Teleport(cafOrb.transform.position + new Vector3(0, -1.0f, 0));
+            yield return Wait(0.6f);
+            yield return Press(Key.E);
+            yield return Wait(2.8f);
+        }
+        Log($"Orbes depois de descansar: {GameProgress.Data.orbCharges}/{GameProgress.Data.orbsOwned}");
+        yield return Shot("hud_3_orbes");
+
         // ---- Caverna: cafeteira e pedras ----
         yield return LoadScene(Loader.Scene.Cave, 1);
         yield return CheckCafeteria("caverna");
@@ -434,6 +624,26 @@ public class AutoTest : MonoBehaviour
 
         yield return LoadScene(Loader.Scene.PinkForest, 2);
         yield return CheckCafeteria("floresta_rosa");
+        // Hitbox das abelhas: desenha os colisores e fotografa perto de uma
+        {
+            EnemyLife bee = null;
+            foreach (EnemyLife e in FindObjectsOfType<EnemyLife>()) if (e.name.Contains("Bee")) { bee = e; break; }
+            Log("Abelha na Floresta Rosa: " + (bee != null ? bee.name + " " + bee.transform.position : "nenhuma"));
+            if (bee != null)
+            {
+                Teleport(bee.transform.position + new Vector3(-3f, 0, 0));
+                yield return Wait(0.2f);
+                foreach (EnemyLife e in FindObjectsOfType<EnemyLife>()) DrawColliders(e.gameObject);
+                DrawColliders(Player);
+                yield return Wait(0.1f);
+                yield return Shot("abelha_hitbox");
+                yield return Wait(0.6f);
+                yield return Shot("abelha_hitbox_2");
+                foreach (Collider2D c in bee.GetComponentsInChildren<Collider2D>())
+                    Log($"   colisor {c.GetType().Name} trigger={c.isTrigger} bounds={c.bounds.center}/{c.bounds.size} | sprite={bee.GetComponent<SpriteRenderer>()?.bounds.center}/{bee.GetComponent<SpriteRenderer>()?.bounds.size}");
+                HealPlayer();
+            }
+        }
 
         yield return LoadScene(Loader.Scene.UndergroundDungeon, 1);
         yield return CheckCafeteria("subsolo");
@@ -472,11 +682,55 @@ public class AutoTest : MonoBehaviour
         }
         yield return CheckRocks("campus_oeste", true);
 
+        // ---- Chefe: Golem ----
+        yield return LoadScene(Loader.Scene.GolemBattle);
+        GameObject golem = FindByName("Golem");
+        if (golem != null)
+        {
+            UnityEngine.AI.NavMeshAgent gag = golem.GetComponent<UnityEngine.AI.NavMeshAgent>();
+            Teleport(golem.transform.position + new Vector3(0, -6f, 0));
+            yield return Wait(2.5f);
+            yield return Shot("golem_inicio");
+            Vector3 gp = golem.transform.position;
+            for (int i = 0; i < 10; i++)
+            {
+                HealPlayer();
+                yield return Wait(0.7f);
+                yield return Shot("golem_" + i);
+                Log($"   golem t={(i + 1) * 0.7f:0.0}s pos={golem.transform.position} andou={Vector3.Distance(gp, golem.transform.position):0.00} agent={(gag != null ? (gag.enabled + "/" + gag.isOnNavMesh) : "-")} invulneravel={golem.GetComponent<BossController>()?.IsInvulnerable}");
+                gp = golem.transform.position;
+            }
+            // Golpe no chefe: sem avanço
+            Teleport(golem.transform.position + new Vector3(-2f, 0, 0));
+            yield return Wait(0.2f);
+            Vector3 b0 = Player.transform.position;
+            yield return MouseAt(golem.transform.position, false);
+            yield return MouseAt(golem.transform.position, true);
+            yield return Wait(0.05f);
+            yield return MouseAt(golem.transform.position, false);
+            yield return Wait(0.2f);
+            Log($"GOLPE NO GOLEM: deslocamento do player={Vector3.Distance(b0, Player.transform.position):0.00} (esperado ~0)");
+            BossLife gl = golem.GetComponent<BossLife>();
+            BoxCollider2D hit = golem.GetComponent<BoxCollider2D>();
+            SpriteRenderer gsr = golem.GetComponent<SpriteRenderer>();
+            if (hit != null && gsr != null) Log($"Hitbox do Golem: {hit.bounds} | sprite: {gsr.bounds}");
+            for (int i = 0; i < 120 && gl != null && !gl.IsDead; i++) { gl.TakeDamage(1, Vector2.zero); HealPlayer(); yield return Wait(0.5f); if (i % 20 == 10) yield return Shot("golem_luta_" + i); }
+            yield return Wait(2.4f);
+            yield return Shot("cutscene_nucleo");
+            yield return AdvanceUntilTutorial();
+            yield return Wait(1.3f);
+            yield return Shot("tutorial_empurrar");
+            yield return AdvanceAll();
+            Log($"Golem derrotado: {GameProgress.Data.golemDefeated} núcleo={GameProgress.Data.hasGolemCore} modal fechado={!AnyModal}");
+        }
+
         // ---- Chefe: Abelha Rainha ----
         yield return LoadScene(Loader.Scene.QueenBeeBattle, 1);
         GameObject queen = FindByName("QueenBee");
         if (queen != null) Teleport(queen.transform.position + new Vector3(0, -6f, 0));
         yield return Wait(4f);
+        if (queen != null) { DrawColliders(queen); foreach (EnemyLife e in FindObjectsOfType<EnemyLife>()) DrawColliders(e.gameObject); DrawColliders(Player); }
+        yield return Wait(0.1f);
         yield return Shot("chefe_rainha_barra");
         BossLife boss = queen != null ? queen.GetComponent<BossLife>() : null;
         for (int i = 0; i < 70 && boss != null && !boss.IsDead; i++) { boss.TakeDamage(1, Vector2.zero); HealPlayer(); yield return Wait(0.8f); }
@@ -546,6 +800,60 @@ public class AutoTest : MonoBehaviour
         }
     }
 
+    // Contorno dos colisores (vermelho = gatilho/hurtbox, amarelo = sólido) que acompanha o objeto
+    private void DrawColliders(GameObject go)
+    {
+        if (go == null) return;
+        foreach (Collider2D c in go.GetComponentsInChildren<Collider2D>())
+        {
+            if (c.GetComponent<ColliderOutline>() != null) continue;
+            c.gameObject.AddComponent<ColliderOutline>().target = c;
+        }
+    }
+
+    private IEnumerator TalkToNpc(string name, string shot)
+    {
+        GameObject npc = FindByName(name);
+        Log($"{name}: {(npc != null ? npc.transform.position.ToString() : "NÃO ENCONTRADO")}");
+        if (npc == null) yield break;
+        // Como um jogador faria: limpa os inimigos em volta antes de conversar
+        foreach (EnemyLife e in FindObjectsOfType<EnemyLife>())
+            if (!(e is BossLife) && Vector2.Distance(e.transform.position, npc.transform.position) < 9f)
+                for (int i = 0; i < 30 && e != null && !e.IsDefeated; i++) { e.TakeDamage(1, Vector2.zero); yield return Wait(0.3f); }
+        HealPlayer();
+        Teleport(npc.transform.position + new Vector3(0, -1.3f, 0));
+        yield return Wait(0.8f);
+        yield return Shot(shot + "_antes");
+        for (int i = 0; i < 3 && !GameUI.Instance.IsDialogueOpen; i++)
+        {
+            yield return Press(Key.E);
+            yield return Wait(0.5f);
+        }
+        yield return Shot(shot);
+        yield return AdvanceDialogue();
+    }
+
+    // Anda contra uma passagem fechada vindo de "inside" e confere que o player não passa
+    private IEnumerator WalkInto(GameObject passage, Vector3 inside, string shot)
+    {
+        Collider2D col = passage.GetComponent<Collider2D>();
+        Bounds b = col != null ? col.bounds : new Bounds(passage.transform.position, Vector3.one);
+        Vector2 dir = ((Vector2)(inside - b.center)).normalized;
+        if (Mathf.Abs(dir.x) > Mathf.Abs(dir.y)) dir = new Vector2(Mathf.Sign(dir.x), 0); else dir = new Vector2(0, Mathf.Sign(dir.y));
+        float ext = dir.x != 0 ? b.extents.x : b.extents.y;
+        Vector3 start = b.center + (Vector3)(dir * (ext + 1.5f));
+        Teleport(start);
+        yield return Wait(0.3f);
+        Key toward = dir.x > 0 ? Key.A : dir.x < 0 ? Key.D : dir.y > 0 ? Key.S : Key.W;
+        InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(toward));
+        yield return Wait(2f);
+        InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
+        yield return Wait(0.2f);
+        float beyond = -Vector2.Dot((Vector2)(Player.transform.position - b.center), dir) - ext;
+        Log($"Passagem {passage.name}: andou {(Player.transform.position - start).magnitude:0.00}; passou do vão={beyond > 0.2f} ({beyond:0.00})");
+        yield return Shot(shot);
+    }
+
     private IEnumerator CheckCafeteria(string label)
     {
         Cafeteria caf = FindObjectOfType<Cafeteria>();
@@ -594,4 +902,46 @@ public class AutoTest : MonoBehaviour
         Log($"Pedras {label} empurradas: {GameProgress.Data.IsRockPushed("west")} | objeto ainda existe: {rocks != null}");
         yield return Shot("pedras_" + label + "_depois");
     }
+}
+
+public class ColliderOutline : MonoBehaviour
+{
+    public Collider2D target;
+    private LineRenderer lr;
+
+    private void LateUpdate()
+    {
+        if (target == null) { Destroy(this); return; }
+        if (lr == null)
+        {
+            GameObject g = new GameObject("Contorno");
+            lr = g.AddComponent<LineRenderer>();
+            lr.useWorldSpace = true;
+            lr.loop = true;
+            lr.widthMultiplier = 0.05f;
+            lr.material = new Material(Shader.Find("Sprites/Default"));
+            lr.sortingLayerName = SortingLayer.layers[SortingLayer.layers.Length - 1].name;
+            lr.sortingOrder = 32000;
+        }
+        Color col = target.isTrigger ? Color.red : Color.yellow;
+        lr.startColor = lr.endColor = target.enabled ? col : new Color(col.r, col.g, col.b, 0.3f);
+        Bounds b = target.bounds;
+        if (target is CircleCollider2D)
+        {
+            const int n = 24;
+            lr.positionCount = n;
+            float r = Mathf.Max(b.extents.x, b.extents.y);
+            for (int i = 0; i < n; i++) { float a = i * Mathf.PI * 2 / n; lr.SetPosition(i, b.center + new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0) * r); }
+        }
+        else
+        {
+            lr.positionCount = 4;
+            lr.SetPosition(0, new Vector3(b.min.x, b.min.y, 0));
+            lr.SetPosition(1, new Vector3(b.max.x, b.min.y, 0));
+            lr.SetPosition(2, new Vector3(b.max.x, b.max.y, 0));
+            lr.SetPosition(3, new Vector3(b.min.x, b.max.y, 0));
+        }
+    }
+
+    private void OnDestroy() { if (lr != null) Destroy(lr.gameObject); }
 }

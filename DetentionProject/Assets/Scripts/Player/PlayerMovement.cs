@@ -38,6 +38,35 @@ public class PlayerMovement : MonoBehaviour
         lungeTimeLeft = duration;
     }
 
+    /// <summary>
+    /// Vira o player para a direção do golpe: a animação de ataque (e o idle depois dele)
+    /// usa LastHorizontal/LastVertical, presos ao eixo dominante (cima, baixo ou lado);
+    /// o lado esquerdo/direito vem do giro do transform, como no andar.
+    /// </summary>
+    public void FaceDirection(Vector2 direction)
+    {
+        if (direction.sqrMagnitude < 0.0001f) return;
+
+        Vector2 snapped = Mathf.Abs(direction.x) >= Mathf.Abs(direction.y)
+            ? new Vector2(Mathf.Sign(direction.x), 0f)
+            : new Vector2(0f, Mathf.Sign(direction.y));
+
+        if (_playerAnimator != null)
+        {
+            _playerAnimator.SetFloat(_lastHorizontal, snapped.x);
+            _playerAnimator.SetFloat(_lastVertical, snapped.y);
+        }
+
+        if (direction.x > 0.01f)
+        {
+            transform.eulerAngles = new Vector2(0f, 0f);
+        }
+        else if (direction.x < -0.01f)
+        {
+            transform.eulerAngles = new Vector2(0f, 180f);
+        }
+    }
+
     /// <summary>Última direção em que o player andou (mira do controle sem analógico direito).</summary>
     public Vector2 LastDirection => _lastDir;
     private Vector2 _playerDir;
@@ -130,10 +159,12 @@ public class PlayerMovement : MonoBehaviour
         if (lockedByAttack)
         {
             // Golpe: sem controle de movimento; só o avanço do ataque
+            // (o último passo é cortado para não passar da distância pedida)
             if (lungeTimeLeft > 0f)
             {
-                _playerRigidBody.MovePosition(_playerRigidBody.position + lungeVelocity * Time.fixedDeltaTime);
-                lungeTimeLeft -= Time.fixedDeltaTime;
+                float step = Mathf.Min(lungeTimeLeft, Time.fixedDeltaTime);
+                _playerRigidBody.MovePosition(_playerRigidBody.position + lungeVelocity * step);
+                lungeTimeLeft -= step;
             }
             _playerAnimator.SetFloat(_horizontal, 0f);
             _playerAnimator.SetFloat(_vertical, 0f);

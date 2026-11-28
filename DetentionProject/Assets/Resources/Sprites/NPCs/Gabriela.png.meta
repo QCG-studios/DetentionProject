@@ -180,48 +180,6 @@ TextureImporter:
       indices: 
       edges: []
       weights: []
-    - serializedVersion: 2
-      name: Gabriela_4
-      rect:
-        serializedVersion: 2
-        x: 192
-        y: 0
-        width: 48
-        height: 48
-      alignment: 9
-      pivot: {x: 0.5, y: 0.39}
-      border: {x: 0, y: 0, z: 0, w: 0}
-      outline: []
-      physicsShape: []
-      tessellationDetail: 0
-      bones: []
-      spriteID: 6ff1ce6d96a949d4aa0529786fef9137
-      internalID: -1464857477
-      vertices: []
-      indices: 
-      edges: []
-      weights: []
-    - serializedVersion: 2
-      name: Gabriela_5
-      rect:
-        serializedVersion: 2
-        x: 240
-        y: 0
-        width: 48
-        height: 48
-      alignment: 9
-      pivot: {x: 0.5, y: 0.39}
-      border: {x: 0, y: 0, z: 0, w: 0}
-      outline: []
-      physicsShape: []
-      tessellationDetail: 0
-      bones: []
-      spriteID: 84609e5d0e005a04ebf0baf4713bc842
-      internalID: -396833271
-      vertices: []
-      indices: 
-      edges: []
-      weights: []
     outline: []
     physicsShape: []
     bones: []
@@ -237,8 +195,6 @@ TextureImporter:
       Gabriela_1: -643626811
       Gabriela_2: -466287406
       Gabriela_3: -483458424
-      Gabriela_4: -1464857477
-      Gabriela_5: -396833271
   mipmapLimitGroupName: 
   pSDRemoveMatte: 0
   userData: 

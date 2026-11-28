@@ -13,6 +13,15 @@ public class EnemyBullet : MonoBehaviour
     [SerializeField] private List<string> tags;
 
     private bool hasLaunchDirection;
+    private AudioClip launchSound;
+    private bool silent;
+
+    /// <summary>Som próprio ao disparar (ex.: pedra do Golem). Chamar antes do Start.</summary>
+    public void SetLaunchSound(AudioClip clip, bool mute = false)
+    {
+        launchSound = clip;
+        silent = mute;
+    }
     private Vector2 launchDirection;
 
     /// <summary>
@@ -42,6 +51,12 @@ public class EnemyBullet : MonoBehaviour
             ? (Vector3)launchDirection
             : player.transform.position - transform.position;
         rigidBody.velocity = new Vector2(direction.x, direction.y).normalized * speed;
+
+        if (!silent)
+        {
+            ProgressionAssets assets = ProgressionAssets.Instance;
+            GameSfx.Play(launchSound != null ? launchSound : assets != null ? assets.shotSound : null, 0.55f);
+        }
         
         float rot = Mathf.Atan2(-direction.y, -direction.x) * Mathf.Rad2Deg;
         transform.rotation = Quaternion.Euler(0, 0, rot - 90);

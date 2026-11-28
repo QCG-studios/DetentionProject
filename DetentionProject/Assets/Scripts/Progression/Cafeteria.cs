@@ -260,6 +260,7 @@ public class Cafeteria : MonoBehaviour
         PlayerLife life = player != null ? player.GetComponent<PlayerLife>() : null;
         if (life != null) life.Heal(life.MaxHealth);
         PlayerItems.RefillCoffee();
+        PlayerOrbs.Refill();
         Vector3 spot = transform.position + Vector3.down * 1.1f;
         GameProgress.SetCheckpoint(gameObject.scene.name, spot);
         if (player != null)

@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
+using UnityEngine.Rendering.Universal;
 
 /// <summary>
 /// Padrões de ataque roteirizados dos chefes (TCC 3.4.16: "as batalhas contra eles são
@@ -12,7 +13,9 @@ using UnityEngine.AI;
 /// antigos são desligados e passam a ser usados pelo padrão de ataque.
 ///
 /// Abelha Rainha: voa ao redor do player, leque de ferrões, investida e invoca Abelhas Soldado.
-/// Golem: anda devagar, golpe no chão com anel de pedras, chuva de pedras e arremessos.
+/// Golem: anda devagar pelo NavMesh; golpe pesado no chão, arremesso de pedra, chuva de pedras
+///        e investida, sempre anunciados (carrega o golpe). Depois do golpe pesado, da chuva e
+///        da investida que erra ele fica cansado/preso com o núcleo exposto (toma dano dobrado).
 /// Diretor: fase humana (teletransporte + bolas de fogo + caveiras); abaixo de 50% vira dragão
 ///          (rajadas circulares, espiral de fogo, investida e mais caveiras).
 /// </summary>
@@ -40,6 +43,8 @@ public class BossController : MonoBehaviour
 
     public bool IsInvulnerable { get; private set; }
     public bool FightStarted => fightStarted;
+    /// <summary>Multiplicador do dano recebido (Golem cansado toma dano dobrado).</summary>
+    public float DamageMultiplier => damageMultiplier;
 
     public void Configure(BossId id, float aggro, float radius, int minionCap)
     {
@@ -80,11 +85,23 @@ public class BossController : MonoBehaviour
 
     private void Start()
     {
+        // Configure() roda depois do Awake: só aqui o bossId já está certo.
+        if (bossId == BossId.Golem) SetupGolem();
         StartCoroutine(Run());
     }
 
     private IEnumerator Run()
     {
+        if (bossId == BossId.QueenBee)
+        {
+            ProgressionAssets assets = ProgressionAssets.Instance;
+            if (assets != null && assets.queenMinionPrefab != null)
+            {
+                minionPrefabs.Clear();
+                minionPrefabs.Add(assets.queenMinionPrefab);
+            }
+        }
+
         // Espera o player chegar perto
         while (!fightStarted)
         {
@@ -161,49 +178,6 @@ public class BossController : MonoBehaviour
         yield return new WaitForSeconds(phaseTwo ? 0.6f : 1f);
     }
 
-    private IEnumerator GolemTurn()
-    {
-        yield return WalkTowardPlayer(phaseTwo ? 2.4f : 1.6f, 1.8f);
-
-        int roll = Random.Range(0, 3);
-        if (roll == 0)
-        {
-            // Golpe no chão: anel de pedras
-            yield return Telegraph(0.9f, true);
-            if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(8f, 0.4f);
-            FireRadial(transform.position, phaseTwo ? 16 : 12, 6f, Random.Range(0f, 30f));
-            if (phaseTwo)
-            {
-                yield return new WaitForSeconds(0.35f);
-                FireRadial(transform.position, 16, 6f, 11f);
-            }
-        }
-        else if (roll == 1)
-        {
-            // Chuva de pedras a partir dos pontos da arena
-            int waves = phaseTwo ? 3 : 2;
-            for (int w = 0; w < waves; w++)
-            {
-                foreach (Transform p in shootPoints)
-                    if (p != null && p != transform) FireAt(p.position, player.position, 7f);
-                yield return new WaitForSeconds(0.7f);
-            }
-        }
-        else
-        {
-            // Arremessos mirados
-            int throws = phaseTwo ? 4 : 3;
-            for (int i = 0; i < throws; i++)
-            {
-                yield return Telegraph(0.35f);
-                FireFan(transform.position, phaseTwo ? 3 : 1, 25f, 9f);
-                yield return new WaitForSeconds(0.4f);
-            }
-        }
-
-        yield return new WaitForSeconds(phaseTwo ? 0.9f : 1.4f);
-    }
-
     private IEnumerator DirectorTurn()
     {
         if (!phaseTwo)
@@ -266,7 +240,8 @@ public class BossController : MonoBehaviour
         else
         {
             GameUI.Instance.ShowMessage(GameProgress.BossDisplayName(bossId) + " está furioso!", 2f);
-            yield return Telegraph(1f, true);
+            if (bossId == BossId.Golem) yield return GolemRage();
+            else yield return Telegraph(1f, true);
         }
         IsInvulnerable = false;
     }
@@ -306,22 +281,6 @@ public class BossController : MonoBehaviour
         Vector2 offset = Random.insideUnitCircle.normalized * Random.Range(3f, 5f);
         Vector3 target = player.position + (Vector3)offset;
         yield return MoveTo(target, 7f, duration);
-    }
-
-    private IEnumerator WalkTowardPlayer(float speed, float duration)
-    {
-        float t = 0;
-        while (t < duration && player != null && !life.IsDead)
-        {
-            if (Vector2.Distance(transform.position, player.position) > 1.5f)
-            {
-                Vector3 next = Vector3.MoveTowards(transform.position, player.position, speed * Time.deltaTime);
-                transform.position = ClampHome(next);
-            }
-            Face(player.position);
-            t += Time.deltaTime;
-            yield return null;
-        }
     }
 
     private IEnumerator Dash(float speed, float duration)
@@ -432,6 +391,846 @@ public class BossController : MonoBehaviour
     }
     #endregion
 
+    #region golem
+    // ---------------------------------------------------------------------------------------
+    // Golem Guardião: "golpes físicos de grande intensidade, em movimentos lentos, e atira pedras".
+    // Todo ataque é carregado com aviso claro (área no chão, mira, sombra das pedras) e os
+    // golpes grandes deixam o Golem cansado/preso por um tempo: é a janela para bater nele.
+    // ---------------------------------------------------------------------------------------
+
+    /// <summary>Aviso de área no chão (borda + preenchimento que enche durante a carga + luz).</summary>
+    private class GroundWarning
+    {
+        public GameObject root;
+        public SpriteRenderer ring;
+        public SpriteRenderer fill;
+        public Light2D light;
+        public float radius;
+    }
+
+    private static readonly Color GlowOrange = new Color(1f, 0.5f, 0.2f);
+    private static readonly Color GlowRed = new Color(1f, 0.22f, 0.12f);
+    private static readonly Color CoreBlue = new Color(0.4f, 0.85f, 1f);
+    private static readonly Color WarnColor = new Color(1f, 0.28f, 0.15f);
+
+    private const float GolemChestHeight = 1.1f;   // peito em relação ao pivô (que fica nos pés)
+    private const float GolemSlamDamageRadiusBonus = 0.15f;
+
+    private NavMeshAgent agent;
+    private PlayerLife playerLife;
+    private Light2D golemGlow;      // brilho de "carregando o golpe"
+    private Light2D golemCore;      // núcleo exposto quando cansado
+    private SpriteRenderer coreSprite;
+    private Sprite rockSprite;
+    private readonly List<GameObject> golemFx = new List<GameObject>();
+    private Vector3 baseScale = Vector3.one;
+    private bool planted;
+    private Vector3 anchor;
+    private float damageMultiplier = 1f;
+    private int lastGolemAttack = -1;
+
+    /// <summary>O Golem pode andar um pouco mais que o raio padrão (a arena é grande).</summary>
+    private float GolemLeash => Mathf.Max(moveRadius, 10f);
+    private bool AgentReady => agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh;
+    private float IdleGlow => phaseTwo ? 0.6f : 0f;
+    private Color IdleGlowColor => phaseTwo ? GlowRed : GlowOrange;
+
+    private void SetupGolem()
+    {
+        baseScale = transform.localScale;
+
+        agent = GetComponent<NavMeshAgent>();
+        if (agent != null)
+        {
+            // Mesma configuração 2D dos outros inimigos (NavMeshPlus)
+            agent.updateRotation = false;
+            agent.updateUpAxis = false;
+            agent.baseOffset = 0f;   // o pivô do sprite já é o pé do Golem
+            agent.radius = 1.1f;
+            agent.height = 2f;
+            agent.acceleration = 20f;
+            agent.angularSpeed = 0f;
+            agent.stoppingDistance = 0.2f;
+            agent.autoBraking = true;
+            agent.obstacleAvoidanceType = ObstacleAvoidanceType.NoObstacleAvoidance;
+
+            if (agent.enabled && !agent.isOnNavMesh)
+            {
+                // ligou antes do NavMeshSurface: religa para ele achar a malha
+                agent.enabled = false;
+                agent.enabled = true;
+            }
+            if (agent.isActiveAndEnabled && NavMesh.SamplePosition(home, out NavMeshHit hit, 3f, NavMesh.AllAreas))
+            {
+                agent.Warp(hit.position);
+                home = hit.position;
+            }
+            if (!AgentReady) Debug.LogWarning("Golem fora do NavMesh: vai andar sem pathfinding.");
+        }
+
+        golemGlow = MakeGolemLight("BrilhoDoGolpe", GlowOrange, 3f);
+        golemCore = MakeGolemLight("Nucleo", CoreBlue, 2.4f);
+        coreSprite = BossFx.MakeSprite("NucleoExposto", BossFx.SoftDisc, golemCore.transform.position,
+                                       new Color(CoreBlue.r, CoreBlue.g, CoreBlue.b, 0f),
+                                       "Player", (sr != null ? sr.sortingOrder : 0) + 1, golemCore.transform);
+        if (sr != null) coreSprite.sortingLayerID = sr.sortingLayerID;
+        coreSprite.transform.localScale = Vector3.one * 0.9f;
+
+        if (bulletPrefab != null)
+        {
+            SpriteRenderer rockRenderer = bulletPrefab.GetComponentInChildren<SpriteRenderer>(true);
+            if (rockRenderer != null) rockSprite = rockRenderer.sprite;
+        }
+    }
+
+    private Light2D MakeGolemLight(string name, Color color, float radius)
+    {
+        GameObject go = new GameObject(name);
+        go.transform.SetParent(transform, false);
+        go.transform.localPosition = new Vector3(0f, GolemChestHeight, 0f);
+        return BossFx.AddLight(go, color, 0f, radius);
+    }
+
+    private void CleanupGolem()
+    {
+        damageMultiplier = 1f;
+        foreach (GameObject go in golemFx)
+            if (go != null) Destroy(go);
+        golemFx.Clear();
+        if (golemGlow != null) Destroy(golemGlow.gameObject);
+        if (golemCore != null) Destroy(golemCore.gameObject);
+        if (planted) transform.position = anchor;
+        transform.localScale = baseScale;
+        if (AgentReady)
+        {
+            agent.isStopped = true;
+            agent.ResetPath();
+        }
+    }
+
+    private IEnumerator GolemTurn()
+    {
+        yield return GolemApproach(phaseTwo ? 2.2f : 3f, 3.4f);
+        if (life.IsDead || player == null) yield break;
+
+        float dist = Vector2.Distance(transform.position, player.position);
+        int attack;
+        if (dist <= 4.2f)
+        {
+            attack = 0; // perto: golpe pesado
+        }
+        else
+        {
+            attack = Random.Range(1, 4);
+            if (attack == lastGolemAttack) attack = Random.Range(1, 4); // evita repetir o mesmo
+        }
+        lastGolemAttack = attack;
+
+        switch (attack)
+        {
+            case 0: yield return GolemSlam(false); break;
+            case 1: yield return GolemThrow(); break;
+            case 2: yield return GolemRockRain(); break;
+            default: yield return GolemCharge(); break;
+        }
+        if (life.IsDead) yield break;
+
+        Unplant();
+        yield return new WaitForSeconds(phaseTwo ? 0.35f : 0.6f);
+    }
+
+    // ----- movimento -----------------------------------------------------------------------
+
+    /// <summary>Anda devagar até o player pelo NavMesh, com passos pesados.</summary>
+    private IEnumerator GolemApproach(float maxTime, float stopDistance)
+    {
+        Unplant();
+        float speed = phaseTwo ? 2f : 1.4f;
+        const float stepTime = 0.55f;
+        float t = 0f, step = 0f, repath = 0f;
+        while (t < maxTime && player != null && !life.IsDead)
+        {
+            if (Vector2.Distance(transform.position, player.position) <= stopDistance) break;
+
+            Vector3 target = ClampGolemTarget(player.position);
+            if (t > 0.6f && Vector2.Distance(transform.position, target) < 0.35f) break; // no limite da arena
+
+            if (AgentReady)
+            {
+                agent.speed = speed;
+                agent.isStopped = false;
+                repath -= Time.deltaTime;
+                if (repath <= 0f)
+                {
+                    agent.SetDestination(target);
+                    repath = 0.2f;
+                }
+            }
+            else
+            {
+                Vector3 next = Vector3.MoveTowards(transform.position, target, speed * Time.deltaTime);
+                next.z = transform.position.z;
+                transform.position = next;
+            }
+            Face(player.position);
+
+            // Passos pesados: balanço do corpo, poeira e uma tremidinha a cada passo
+            step += Time.deltaTime;
+            float s = 1f - Mathf.Abs(Mathf.Sin(step / stepTime * Mathf.PI));
+            transform.localScale = new Vector3(baseScale.x * (1f + 0.025f * s), baseScale.y * (1f - 0.045f * s), baseScale.z);
+            if (step >= stepTime)
+            {
+                step -= stepTime;
+                GolemStep();
+            }
+
+            t += Time.deltaTime;
+            yield return null;
+        }
+        StopGolemAgent();
+        transform.localScale = baseScale;
+    }
+
+    private void GolemStep()
+    {
+        float side = Random.value < 0.5f ? -1f : 1f;
+        BossFx.Dust(transform.position + new Vector3(0.7f * side, -0.55f, 0f), 2, 0.2f, 1.2f);
+        if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(1f, 0.08f);
+    }
+
+    private Vector3 ClampGolemTarget(Vector3 pos)
+    {
+        Vector3 offset = pos - home;
+        offset.z = 0f;
+        if (offset.magnitude > GolemLeash) offset = offset.normalized * GolemLeash;
+        Vector3 target = home + offset;
+        if (NavMesh.SamplePosition(target, out NavMeshHit hit, 2f, NavMesh.AllAreas)) target = hit.position;
+        return target;
+    }
+
+    private void StopGolemAgent()
+    {
+        if (!AgentReady) return;
+        agent.isStopped = true;
+        agent.ResetPath();
+        agent.velocity = Vector3.zero;
+    }
+
+    /// <summary>Para no lugar: a partir daqui o corpo é animado em volta da âncora (tremer, subir, afundar).</summary>
+    private void Plant()
+    {
+        if (planted) return;
+        StopGolemAgent();
+        planted = true;
+        anchor = transform.position;
+        if (agent != null) agent.updatePosition = false;
+    }
+
+    /// <summary>Volta a andar pelo NavMesh a partir da âncora (que pode ter mudado na investida).</summary>
+    private void Unplant()
+    {
+        if (!planted) return;
+        planted = false;
+        transform.localScale = baseScale;
+        transform.position = anchor;
+        if (agent != null && agent.isActiveAndEnabled)
+        {
+            agent.updatePosition = true;
+            if (NavMesh.SamplePosition(anchor, out NavMeshHit hit, 2f, NavMesh.AllAreas))
+            {
+                agent.Warp(hit.position);
+                transform.position = hit.position;
+            }
+        }
+    }
+
+    /// <summary>Pose do corpo parado: deslocamento em volta da âncora e esticar/achatar (a partir dos pés).</summary>
+    private void Pose(Vector3 offset, float stretchY, float stretchX)
+    {
+        transform.position = anchor + offset;
+        transform.localScale = new Vector3(baseScale.x * stretchX, baseScale.y * stretchY, baseScale.z);
+    }
+
+    private void Tint(Color c)
+    {
+        if (sr == null) return;
+        c.a = sr.color.a;
+        sr.color = c;
+    }
+
+    private void Glow(float intensity, float radius, Color color)
+    {
+        if (golemGlow == null) return;
+        golemGlow.intensity = intensity;
+        golemGlow.pointLightOuterRadius = radius;
+        golemGlow.color = color;
+    }
+
+    private void IdleLook()
+    {
+        Tint(baseColor);
+        Glow(IdleGlow, 2.5f, IdleGlowColor);
+    }
+
+    // ----- dano no player ------------------------------------------------------------------
+
+    private bool PlayerWithin(Vector3 center, float radius)
+    {
+        if (player == null) return false;
+        Vector2 d = player.position - center;
+        return d.magnitude <= radius + GolemSlamDamageRadiusBonus;
+    }
+
+    private void HurtPlayer(int amount, Vector3 from)
+    {
+        if (player == null) return;
+        if (playerLife == null || playerLife.gameObject != player.gameObject) playerLife = player.GetComponent<PlayerLife>();
+        if (playerLife == null || playerLife.IsDead) return;
+        playerLife.TakeDamage(amount, ((Vector2)(player.position - from)).normalized);
+    }
+
+    // ----- avisos e efeitos ----------------------------------------------------------------
+
+    private GroundWarning SpawnWarning(Vector3 center, float radius)
+    {
+        GroundWarning w = new GroundWarning { radius = radius };
+        w.root = new GameObject("AvisoDoGolpe");
+        w.root.transform.position = new Vector3(center.x, center.y, 0f);
+        golemFx.Add(w.root);
+
+        w.fill = BossFx.MakeSprite("Carga", BossFx.Disc, center, new Color(WarnColor.r, WarnColor.g, WarnColor.b, 0.25f),
+                                   BossFx.GroundLayer, 500, w.root.transform);
+        w.fill.transform.localScale = Vector3.zero;
+        w.ring = BossFx.MakeSprite("Borda", BossFx.Ring, center, new Color(WarnColor.r, WarnColor.g, WarnColor.b, 0.5f),
+                                   BossFx.GroundLayer, 501, w.root.transform);
+        w.ring.transform.localScale = Vector3.one * radius * 2f;
+        w.light = BossFx.AddLight(w.root, WarnColor, 0f, radius * 1.3f);
+        return w;
+    }
+
+    /// <summary>k = 0..1: o preenchimento cresce até a borda; no fim a borda pisca (vai bater!).</summary>
+    private void UpdateWarning(GroundWarning w, float k)
+    {
+        if (w == null || w.root == null) return;
+        w.fill.transform.localScale = Vector3.one * w.radius * 2f * k;
+        w.fill.color = new Color(WarnColor.r, WarnColor.g, WarnColor.b, 0.22f + 0.23f * k);
+        float blink = k > 0.75f && Mathf.PingPong(Time.time * 14f, 1f) > 0.5f ? 1f : 0f;
+        w.ring.color = new Color(1f, WarnColor.g + 0.55f * blink, WarnColor.b + 0.4f * blink, 0.5f + 0.5f * k);
+        if (w.light != null) w.light.intensity = 1.4f * k;
+    }
+
+    private void DestroyFx(GameObject go)
+    {
+        if (go == null) return;
+        golemFx.Remove(go);
+        Destroy(go);
+    }
+
+    private float RockScale(float worldSize)
+    {
+        if (rockSprite == null) return worldSize;
+        return worldSize / Mathf.Max(0.01f, Mathf.Max(rockSprite.bounds.size.x, rockSprite.bounds.size.y));
+    }
+
+    private Sprite RockOrDisc => rockSprite != null ? rockSprite : BossFx.Disc;
+    private Color RockColor => rockSprite != null ? Color.white : new Color(0.45f, 0.45f, 0.5f);
+
+    private void ImpactFx(Vector3 center, float radius, float shake, float hitStop)
+    {
+        ProgressionAssets sfx = ProgressionAssets.Instance;
+        if (sfx != null) GameSfx.Play(radius > 1.5f ? sfx.slamSound : sfx.rockSound, radius > 1.5f ? 1f : 0.6f, 0.8f, 0.95f);
+        BossFx.Shockwave(center, radius * 1.1f, new Color(1f, 0.85f, 0.65f, 0.9f), 0.35f);
+        BossFx.Scorch(center, radius * 0.75f, 1.8f);
+        BossFx.Dust(center, Mathf.RoundToInt(6 + radius * 4), radius * 0.6f, radius * 2.2f);
+        BossFx.Chips(center, Mathf.RoundToInt(3 + radius * 2), 4.5f, rockSprite);
+        if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(shake, 0.35f);
+        if (hitStop > 0f) HitStop.Trigger(hitStop);
+    }
+
+    private void FireRock(Vector3 origin, float angleDegrees, float speed, float scale)
+    {
+        if (bulletPrefab == null) return;
+        Vector2 dir = new Vector2(Mathf.Cos(angleDegrees * Mathf.Deg2Rad), Mathf.Sin(angleDegrees * Mathf.Deg2Rad));
+        GameObject b = Instantiate(bulletPrefab, origin + (Vector3)(dir * 0.8f), Quaternion.identity);
+        b.transform.localScale *= scale;
+        EnemyBullet eb = b.GetComponent<EnemyBullet>();
+        if (eb != null)
+        {
+            eb.SetLaunchSound(ProgressionAssets.Instance != null ? ProgressionAssets.Instance.rockSound : null);
+            eb.Launch(dir, speed);
+        }
+    }
+
+    // ----- ataques -------------------------------------------------------------------------
+
+    /// <summary>
+    /// Golpe pesado: levanta os braços brilhando enquanto o círculo de aviso enche (1,1 s; 0,85 s na
+    /// fase 2), desce com tudo. Só machuca dentro do círculo. Depois fica preso no chão (janela).
+    /// Na fase 2 o impacto solta um anel de pedras e às vezes vem um segundo golpe (ele continua
+    /// brilhando em vez de apagar: sinal de que não acabou).
+    /// </summary>
+    private IEnumerator GolemSlam(bool followUp)
+    {
+        Plant();
+        if (player != null) Face(player.position);
+        Vector2 dir = player != null ? (Vector2)(player.position - anchor) : Vector2.down;
+        if (dir.sqrMagnitude < 0.01f) dir = Vector2.down;
+        dir.Normalize();
+
+        float radius = phaseTwo ? 2.7f : 2.4f;
+        Vector3 center = anchor + (Vector3)(dir * 1.6f);
+        center.z = 0f;
+        float windup = followUp ? 0.65f : (phaseTwo ? 0.85f : 1.1f);
+
+        GroundWarning w = SpawnWarning(center, radius);
+        for (float t = 0f; t < windup; t += Time.deltaTime)
+        {
+            if (life.IsDead) yield break;
+            float k = t / windup;
+            float rise = Mathf.SmoothStep(0f, 1f, Mathf.Min(1f, k * 1.25f));
+            Vector2 shake = Random.insideUnitCircle * 0.08f * k * k;
+            Pose(new Vector3(shake.x, 0.3f * rise + shake.y, 0f), 1f + 0.14f * rise, 1f - 0.06f * rise);
+            Tint(Color.Lerp(baseColor, new Color(1f, 0.6f, 0.45f), k));
+            Glow(2.6f * k, 2f + 2.5f * k, GlowOrange);
+            UpdateWarning(w, k);
+            yield return null;
+        }
+
+        // Desce com tudo
+        for (float t = 0f; t < 0.07f; t += Time.deltaTime)
+        {
+            if (life.IsDead) yield break;
+            float k = t / 0.07f;
+            Pose(new Vector3(0f, 0.3f * (1f - k), 0f), Mathf.Lerp(1.14f, 0.9f, k), Mathf.Lerp(0.94f, 1.08f, k));
+            yield return null;
+        }
+        DestroyFx(w.root);
+        Pose(Vector3.zero, 0.84f, 1.12f);
+        ImpactFx(center, radius, 9f, 0.08f);
+        if (PlayerWithin(center, radius)) HurtPlayer(2, center);
+        if (phaseTwo) FireRadial(center, 10, 5f, Random.Range(0f, 36f));
+        Glow(3.2f, 4.5f, GlowOrange);
+
+        for (float t = 0f; t < 0.2f; t += Time.deltaTime)
+        {
+            if (life.IsDead) yield break;
+            float k = t / 0.2f;
+            Pose(Vector3.zero, Mathf.Lerp(0.84f, 1f, k), Mathf.Lerp(1.12f, 1f, k));
+            Glow(Mathf.Lerp(3.2f, phaseTwo ? 1.6f : 0f, k), 4f, phaseTwo ? GlowRed : GlowOrange);
+            yield return null;
+        }
+
+        if (phaseTwo && !followUp && player != null && Random.value < 0.35f)
+        {
+            yield return new WaitForSeconds(0.15f);
+            if (life.IsDead || player == null) yield break;
+            yield return GolemSlam(true);
+            yield break;
+        }
+
+        // Punho preso no chão: janela para bater
+        yield return GolemTired(phaseTwo ? 1.8f : 2.4f, false);
+    }
+
+    /// <summary>
+    /// Cansado/preso: afunda, escurece, estrelinhas na cabeça e o núcleo azul acende no peito.
+    /// Toma dano dobrado. Nos últimos 0,4 s treme para avisar que vai levantar.
+    /// </summary>
+    private IEnumerator GolemTired(float duration, bool stunned)
+    {
+        Plant();
+        damageMultiplier = 2f;
+        Glow(0f, 2f, GlowOrange);
+        BossFx.Dust(anchor, 6, 0.8f, 1.6f);
+
+        // Estrelinhas girando sobre a cabeça
+        int starCount = stunned ? 4 : 3;
+        GameObject stars = new GameObject("Estrelas");
+        stars.transform.SetParent(transform, false);
+        stars.transform.localPosition = new Vector3(0f, 2.35f, 0f);
+        golemFx.Add(stars);
+        SpriteRenderer[] starSprites = new SpriteRenderer[starCount];
+        int order = (sr != null ? sr.sortingOrder : 0) + 6;
+        for (int i = 0; i < starCount; i++)
+        {
+            starSprites[i] = BossFx.MakeSprite("Estrela", BossFx.Star, stars.transform.position,
+                                               new Color(1f, 0.92f, 0.35f), "Player", order, stars.transform);
+            if (sr != null) starSprites[i].sortingLayerID = sr.sortingLayerID;
+        }
+
+        Color tiredTint = new Color(0.58f, 0.6f, 0.7f);
+        float puff = 0.3f;
+        for (float t = 0f; t < duration; t += Time.deltaTime)
+        {
+            if (life.IsDead) yield break;
+            float sink = Mathf.SmoothStep(0f, 1f, Mathf.Min(1f, t / 0.25f));
+            float breath = Mathf.Sin(t * 5f) * 0.025f;
+            Vector3 offset = new Vector3(0f, -0.12f * sink, 0f);
+            if (duration - t < 0.4f) offset += (Vector3)(Random.insideUnitCircle * 0.05f); // vai levantar
+            Pose(offset, 1f - 0.1f * sink + breath, 1f + 0.05f * sink);
+            Tint(Color.Lerp(baseColor, tiredTint, sink));
+
+            float pulse = 0.5f + 0.5f * Mathf.Sin(t * 7f);
+            if (golemCore != null) golemCore.intensity = (1f + 0.7f * pulse) * sink;
+            if (coreSprite != null) coreSprite.color = new Color(CoreBlue.r, CoreBlue.g, CoreBlue.b, (0.45f + 0.4f * pulse) * sink);
+
+            for (int i = 0; i < starCount; i++)
+            {
+                if (starSprites[i] == null) continue;
+                float a = t * (stunned ? 5f : 3.5f) + i * Mathf.PI * 2f / starCount;
+                starSprites[i].transform.localPosition = new Vector3(Mathf.Cos(a) * 0.75f, Mathf.Sin(a) * 0.25f, 0f);
+                starSprites[i].sortingOrder = order + (Mathf.Sin(a) < 0f ? 1 : -8); // passa na frente/atrás da cabeça
+            }
+
+            puff -= Time.deltaTime;
+            if (puff <= 0f)
+            {
+                puff = 0.5f;
+                BossFx.Dust(anchor + new Vector3(Random.Range(-0.9f, 0.9f), -0.5f, 0f), 1, 0.1f, 0.6f);
+            }
+            yield return null;
+        }
+
+        DestroyFx(stars);
+        damageMultiplier = 1f;
+        if (golemCore != null) golemCore.intensity = 0f;
+        if (coreSprite != null) coreSprite.color = new Color(CoreBlue.r, CoreBlue.g, CoreBlue.b, 0f);
+
+        // Levanta
+        for (float t = 0f; t < 0.3f; t += Time.deltaTime)
+        {
+            if (life.IsDead) yield break;
+            float k = t / 0.3f;
+            Pose(new Vector3(0f, -0.12f * (1f - k), 0f), Mathf.Lerp(0.9f, 1f, k), Mathf.Lerp(1.05f, 1f, k));
+            Tint(Color.Lerp(tiredTint, baseColor, k));
+            yield return null;
+        }
+        Pose(Vector3.zero, 1f, 1f);
+        IdleLook();
+    }
+
+    /// <summary>
+    /// Arremesso: ergue uma pedra que cresce sobre a cabeça e mostra a linha de mira, que segue o
+    /// player e trava (e pisca) pouco antes de jogar. Fase 2: 3 arremessos de 3 pedras em leque.
+    /// </summary>
+    private IEnumerator GolemThrow()
+    {
+        Plant();
+        int throws = phaseTwo ? 3 : 2;
+        int order = (sr != null ? sr.sortingOrder : 0) + 6;
+        for (int i = 0; i < throws; i++)
+        {
+            if (life.IsDead || player == null) yield break;
+            float windup = (phaseTwo ? 0.6f : 0.85f) + (i == 0 ? 0.2f : 0f);
+            float lockAt = windup * 0.7f;
+
+            SpriteRenderer rock = BossFx.MakeSprite("PedraErguida", RockOrDisc, anchor + Vector3.up * 2.4f, RockColor, "Player", order);
+            if (sr != null) rock.sortingLayerID = sr.sortingLayerID;
+            golemFx.Add(rock.gameObject);
+            SpriteRenderer line = BossFx.MakeSprite("Mira", BossFx.Pixel, anchor, new Color(WarnColor.r, WarnColor.g, WarnColor.b, 0f),
+                                                    BossFx.GroundLayer, 502);
+            golemFx.Add(line.gameObject);
+
+            Vector3 origin = anchor + Vector3.up * GolemChestHeight;
+            Vector2 aim = Vector2.down;
+            for (float t = 0f; t < windup; t += Time.deltaTime)
+            {
+                if (life.IsDead) yield break;
+                float k = t / windup;
+                bool locked = t >= lockAt;
+                if (!locked && player != null)
+                {
+                    Vector2 to = player.position - origin;
+                    if (to.sqrMagnitude > 0.01f) aim = to.normalized;
+                    Face(player.position);
+                }
+
+                Vector2 shake = Random.insideUnitCircle * 0.04f * k;
+                rock.transform.position = anchor + new Vector3(shake.x, 2.3f + 0.5f * k + shake.y, 0f);
+                rock.transform.localScale = Vector3.one * RockScale(Mathf.Lerp(0.4f, 1.3f, k));
+
+                const float len = 11f;
+                line.transform.position = origin + (Vector3)(aim * len * 0.5f);
+                line.transform.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(aim.y, aim.x) * Mathf.Rad2Deg);
+                line.transform.localScale = new Vector3(len, locked ? 0.16f : 0.08f, 1f);
+                float alpha = locked ? (Mathf.PingPong(t * 14f, 1f) > 0.5f ? 0.85f : 0.35f) : 0.2f + 0.3f * k;
+                line.color = new Color(WarnColor.r, WarnColor.g, WarnColor.b, alpha);
+
+                Pose(new Vector3(0f, 0.15f * k, 0f), 1f + 0.08f * k, 1f - 0.04f * k);
+                Tint(Color.Lerp(baseColor, new Color(1f, 0.7f, 0.55f), 0.6f * k));
+                Glow(1.6f * k, 3f, GlowOrange);
+                yield return null;
+            }
+            DestroyFx(rock.gameObject);
+            DestroyFx(line.gameObject);
+
+            float baseAngle = Mathf.Atan2(aim.y, aim.x) * Mathf.Rad2Deg;
+            int count = phaseTwo ? 3 : 1;
+            for (int j = 0; j < count; j++)
+            {
+                float a = count == 1 ? baseAngle : baseAngle - 16f + 32f * j / (count - 1);
+                FireRock(origin, a, phaseTwo ? 10f : 9f, 1.6f);
+            }
+            Pose((Vector3)(aim * 0.15f), 0.92f, 1.06f);
+            BossFx.Dust(anchor, 4, 0.5f, 1.5f);
+            if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(3f, 0.15f);
+            IdleLook();
+
+            for (float t = 0f; t < 0.4f; t += Time.deltaTime)
+            {
+                if (life.IsDead) yield break;
+                float k = t / 0.4f;
+                Pose((Vector3)(aim * 0.15f * (1f - k)), Mathf.Lerp(0.92f, 1f, k), Mathf.Lerp(1.06f, 1f, k));
+                yield return null;
+            }
+        }
+        yield return new WaitForSeconds(0.4f);
+    }
+
+    /// <summary>
+    /// Chuva de pedras: carrega levantando os braços, pisa forte e o teto desaba. Cada pedra mostra
+    /// a sombra crescendo no chão antes de cair (1,2 s; 1 s na fase 2). O pisão cansa o Golem: ele
+    /// fica vulnerável enquanto as pedras caem e mais um pouco depois.
+    /// </summary>
+    private IEnumerator GolemRockRain()
+    {
+        Plant();
+        float windup = phaseTwo ? 0.65f : 0.85f;
+        for (float t = 0f; t < windup; t += Time.deltaTime)
+        {
+            if (life.IsDead) yield break;
+            float k = t / windup;
+            Vector2 shake = Random.insideUnitCircle * 0.06f * k;
+            Pose(new Vector3(shake.x, 0.25f * k + shake.y, 0f), 1f + 0.12f * k, 1f - 0.05f * k);
+            Tint(Color.Lerp(baseColor, new Color(1f, 0.6f, 0.45f), k));
+            Glow(2.2f * k, 2f + 2f * k, GlowOrange);
+            yield return null;
+        }
+
+        Pose(Vector3.zero, 0.86f, 1.1f);
+        ImpactFx(anchor, 1.8f, 7f, 0f);
+        IdleLook();
+
+        int count = phaseTwo ? 9 : 6;
+        float fall = phaseTwo ? 1f : 1.2f;
+        const float interval = 0.22f;
+        StartCoroutine(RockRainSpawner(count, interval, fall));
+
+        // Vulnerável enquanto as pedras caem e um pouco depois
+        yield return GolemTired(count * interval + fall + (phaseTwo ? 0.7f : 1.1f), false);
+    }
+
+    private IEnumerator RockRainSpawner(int count, float interval, float fall)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            if (life.IsDead || player == null) yield break;
+            // A primeira cai onde o player está; as outras em volta dele
+            Vector3 spot = player.position + (i == 0 ? Vector3.zero : (Vector3)(Random.insideUnitCircle * 3.2f));
+            spot.z = 0f;
+            if (NavMesh.SamplePosition(spot, out NavMeshHit hit, 1.5f, NavMesh.AllAreas)) spot = hit.position;
+            spot.z = 0f;
+            StartCoroutine(FallingRock(spot, fall));
+            yield return new WaitForSeconds(interval);
+        }
+    }
+
+    private IEnumerator FallingRock(Vector3 spot, float fall)
+    {
+        const float radius = 0.95f;
+        const float height = 10f;
+        GameObject root = new GameObject("PedraCaindo");
+        root.transform.position = spot;
+        golemFx.Add(root);
+        SpriteRenderer shadow = BossFx.MakeSprite("Sombra", BossFx.SoftDisc, spot, new Color(0f, 0f, 0f, 0f), BossFx.GroundLayer, 503, root.transform);
+        SpriteRenderer mark = BossFx.MakeSprite("Aviso", BossFx.Ring, spot, new Color(WarnColor.r, WarnColor.g, WarnColor.b, 0f), BossFx.GroundLayer, 504, root.transform);
+        mark.transform.localScale = Vector3.one * radius * 2f;
+        SpriteRenderer rock = BossFx.MakeSprite("Pedra", RockOrDisc, spot + Vector3.up * height, RockColor, BossFx.AirLayer, 100, root.transform);
+        rock.transform.localScale = Vector3.one * RockScale(1.1f);
+
+        for (float t = 0f; t < fall; t += Time.deltaTime)
+        {
+            if (life.IsDead) { DestroyFx(root); yield break; }
+            float k = t / fall;
+            shadow.transform.localScale = new Vector3(radius * 2.2f, radius * 1.4f, 1f) * Mathf.Lerp(0.3f, 1f, k);
+            shadow.color = new Color(0f, 0f, 0f, 0.6f * k);
+            float blink = k > 0.7f && Mathf.PingPong(Time.time * 14f, 1f) > 0.5f ? 0.4f : 0f;
+            mark.color = new Color(WarnColor.r, WarnColor.g + blink, WarnColor.b + blink, 0.25f + 0.6f * k);
+            rock.transform.position = spot + new Vector3(0f, height * (1f - k * k), 0f); // acelera ao cair
+            rock.transform.Rotate(0f, 0f, 200f * Time.deltaTime);
+            yield return null;
+        }
+        DestroyFx(root);
+
+        BossFx.Shockwave(spot, radius * 1.1f, new Color(1f, 0.85f, 0.65f, 0.8f), 0.25f);
+        BossFx.Dust(spot, 5, 0.4f, 2.5f);
+        BossFx.Chips(spot, 4, 3.5f, rockSprite);
+        if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(2.5f, 0.12f);
+        if (PlayerWithin(spot, radius)) HurtPlayer(1, spot);
+    }
+
+    /// <summary>
+    /// Investida: abaixa, treme e cava o chão enquanto a faixa de aviso enche (1,05 s; 0,8 s na fase 2).
+    /// A mira segue o player e trava em 65% da carga. Se bater na parede fica tonto; se errar fica
+    /// sem fôlego; nos dois casos é janela para bater.
+    /// </summary>
+    private IEnumerator GolemCharge()
+    {
+        Plant();
+        float windup = phaseTwo ? 0.8f : 1.05f;
+        float lockAt = windup * 0.65f;
+        const float width = 3f;          // faixa de aviso (o golpe acerta quem estiver nela)
+        const float hitRadius = width * 0.5f;
+
+        Vector2 dir = Vector2.down;
+        float length = 6f;
+        bool hitsWall = false;
+
+        GameObject lane = new GameObject("AvisoDaInvestida");
+        golemFx.Add(lane);
+        SpriteRenderer laneBg = BossFx.MakeSprite("Faixa", BossFx.Pixel, anchor, new Color(WarnColor.r, WarnColor.g, WarnColor.b, 0f), BossFx.GroundLayer, 500, lane.transform);
+        SpriteRenderer laneFill = BossFx.MakeSprite("Carga", BossFx.Pixel, anchor, new Color(WarnColor.r, WarnColor.g, WarnColor.b, 0f), BossFx.GroundLayer, 501, lane.transform);
+
+        float dust = 0f;
+        for (float t = 0f; t < windup; t += Time.deltaTime)
+        {
+            if (life.IsDead) yield break;
+            float k = t / windup;
+            if (t < lockAt && player != null)
+            {
+                Vector2 to = player.position - anchor;
+                if (to.sqrMagnitude > 0.01f) dir = to.normalized;
+                ComputeChargePath(dir, to.magnitude, out length, out hitsWall);
+                Face(player.position);
+            }
+
+            Quaternion rot = Quaternion.Euler(0f, 0f, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
+            laneBg.transform.SetPositionAndRotation(anchor + (Vector3)(dir * length * 0.5f), rot);
+            laneBg.transform.localScale = new Vector3(length, width, 1f);
+            laneBg.color = new Color(WarnColor.r, WarnColor.g, WarnColor.b, 0.15f + 0.1f * k);
+            laneFill.transform.SetPositionAndRotation(anchor + (Vector3)(dir * length * k * 0.5f), rot);
+            laneFill.transform.localScale = new Vector3(length * k, width, 1f);
+            float blink = t >= lockAt && Mathf.PingPong(Time.time * 14f, 1f) > 0.5f ? 0.25f : 0f;
+            laneFill.color = new Color(WarnColor.r, WarnColor.g + blink, WarnColor.b + blink, 0.3f + 0.2f * k);
+
+            Vector2 shake = Random.insideUnitCircle * 0.07f * k;
+            Pose(new Vector3(shake.x, shake.y, 0f), 1f - 0.1f * k, 1f + 0.06f * k);
+            Tint(Color.Lerp(baseColor, new Color(1f, 0.5f, 0.45f), k));
+            Glow(2.2f * k, 3.5f, GlowRed);
+
+            dust -= Time.deltaTime;
+            if (dust <= 0f)
+            {
+                dust = 0.15f;
+                BossFx.Dust(anchor - (Vector3)(dir * 0.9f) + Vector3.down * 0.5f, 2, 0.2f, 1.5f);
+            }
+            yield return null;
+        }
+        DestroyFx(lane);
+
+        // Corre
+        Vector3 start = anchor;
+        float speed = phaseTwo ? 14f : 12f;
+        float travelled = 0f;
+        bool hitPlayer = false;
+        dust = 0f;
+        if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(2f, 0.2f);
+        while (travelled < length)
+        {
+            if (life.IsDead) yield break;
+            travelled = Mathf.Min(length, travelled + speed * Time.deltaTime);
+            anchor = start + (Vector3)(dir * travelled);
+            Pose(Vector3.zero, 1.04f, 0.96f);
+            if (!hitPlayer && player != null && Vector2.Distance(anchor, player.position) <= hitRadius)
+            {
+                hitPlayer = true;
+                HurtPlayer(2, anchor);
+                if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(6f, 0.25f);
+            }
+            dust -= Time.deltaTime;
+            if (dust <= 0f)
+            {
+                dust = 0.06f;
+                BossFx.Dust(anchor + Vector3.down * 0.5f, 1, 0.3f, 1f);
+            }
+            yield return null;
+        }
+        IdleLook();
+
+        if (hitsWall)
+        {
+            // Bateu na parede: fica tonto
+            Pose(Vector3.zero, 0.86f, 1.1f);
+            ImpactFx(anchor + (Vector3)(dir * 1.3f), 1.6f, 9f, 0.08f);
+            yield return GolemTired(phaseTwo ? 2f : 2.6f, true);
+        }
+        else if (!hitPlayer)
+        {
+            // Errou: derrapa e fica sem fôlego
+            BossFx.Dust(anchor, 6, 0.6f, 2f);
+            yield return GolemTired(phaseTwo ? 1.5f : 2f, false);
+        }
+        else
+        {
+            yield return new WaitForSeconds(0.6f);
+        }
+    }
+
+    /// <summary>Até onde a investida vai: passa um pouco do player e para na parede (borda do NavMesh).</summary>
+    private void ComputeChargePath(Vector2 dir, float distanceToPlayer, out float length, out bool hitsWall)
+    {
+        length = Mathf.Clamp(distanceToPlayer + 3f, 5f, 11f);
+        hitsWall = false;
+        Vector3 target = anchor + (Vector3)(dir * length);
+        if (NavMesh.SamplePosition(anchor, out NavMeshHit from, 1f, NavMesh.AllAreas) &&
+            NavMesh.Raycast(from.position, target, out NavMeshHit hit, NavMesh.AllAreas))
+        {
+            hitsWall = true;
+            length = Mathf.Max(0.5f, Vector2.Distance(anchor, hit.position) - 0.6f);
+        }
+        else if (!AgentReady)
+        {
+            // Sem NavMesh: não sai do raio da arena
+            Vector3 clamped = ClampGolemTarget(target);
+            length = Mathf.Max(0.5f, Vector2.Distance(anchor, clamped));
+        }
+    }
+
+    /// <summary>Troca de fase: treme e brilha vermelho cada vez mais forte e dá um pisão enorme.</summary>
+    private IEnumerator GolemRage()
+    {
+        Plant();
+        float dust = 0f;
+        for (float t = 0f; t < 1.4f; t += Time.deltaTime)
+        {
+            if (life.IsDead) yield break;
+            float k = t / 1.4f;
+            Vector2 shake = Random.insideUnitCircle * 0.1f * k;
+            Pose(new Vector3(shake.x, 0.2f * k + shake.y, 0f), 1f + 0.12f * k, 1f - 0.05f * k);
+            Tint(Color.Lerp(baseColor, new Color(1f, 0.45f, 0.4f), Mathf.PingPong(t * 4f, 1f) * k));
+            Glow(3f * k, 2f + 3f * k, GlowRed);
+            dust -= Time.deltaTime;
+            if (dust <= 0f)
+            {
+                dust = 0.2f;
+                BossFx.Dust(anchor + (Vector3)(Random.insideUnitCircle * 1.5f), 2, 0.3f, 1.2f);
+            }
+            yield return null;
+        }
+        Pose(Vector3.zero, 0.84f, 1.12f);
+        ImpactFx(anchor, 4f, 10f, 0.1f);
+        for (float t = 0f; t < 0.4f; t += Time.deltaTime)
+        {
+            if (life.IsDead) yield break;
+            float k = t / 0.4f;
+            Pose(Vector3.zero, Mathf.Lerp(0.84f, 1f, k), Mathf.Lerp(1.12f, 1f, k));
+            yield return null;
+        }
+        IdleLook();
+        Unplant();
+    }
+    #endregion
+
     public void OnBossDied()
     {
         StopAllCoroutines();
@@ -439,5 +1238,6 @@ public class BossController : MonoBehaviour
         foreach (GameObject m in minions)
             if (m != null) Destroy(m);
         minions.Clear();
+        if (bossId == BossId.Golem) CleanupGolem();
     }
 }

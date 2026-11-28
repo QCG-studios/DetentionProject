@@ -70,6 +70,7 @@ public class PlayerUltimate : MonoBehaviour
     private void Launch(Vector2 direction)
     {
         GameObject fireball = Instantiate(fireballPrefab, fireballSpawnPoint.position, Quaternion.identity);
+        if (ProgressionAssets.Instance != null) GameSfx.Play(ProgressionAssets.Instance.fireballSound, 0.7f);
 
         float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
         fireball.transform.rotation = Quaternion.Euler(0, 0, angle - 90);

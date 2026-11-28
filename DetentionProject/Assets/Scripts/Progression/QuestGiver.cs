@@ -6,7 +6,9 @@ public enum QuestNpc
     Alice,
     Laura,
     Ronalda,
-    Bruno
+    Bruno,
+    Gabriela,
+    Marcelo
 }
 
 /// <summary>
@@ -29,6 +31,8 @@ public class QuestGiver : MonoBehaviour
             case QuestNpc.Laura: return Laura();
             case QuestNpc.Ronalda: return Ronalda();
             case QuestNpc.Bruno: return Bruno();
+            case QuestNpc.Gabriela: return Gabriela();
+            case QuestNpc.Marcelo: return Marcelo();
         }
         return false;
     }
@@ -232,6 +236,84 @@ public class QuestGiver : MonoBehaviour
         }
 
         Say("Bruno", new List<string> { d.hasPudim ? "Isso é... pudim? Que inveja." : "Só queria um pudim..." });
+        return true;
+    }
+
+    // Gabriela (1º ano, numa das salas de aula): o irmão dela, Marcelo, sumiu no Campus Leste.
+    private bool Gabriela()
+    {
+        ProgressData d = GameProgress.Data;
+        if (d.aliceStep != AliceStep.Done)
+        {
+            Say("Gabriela", new List<string> { "Você é o aluno novo? Oi! Eu sou a Gabriela, do 1º ano.", "Dizem que o diretor sumiu... que medo." });
+            return true;
+        }
+
+        switch (d.gabrielaStep)
+        {
+            case GabrielaStep.NotStarted:
+                Say("Gabriela", new List<string>
+                {
+                    "Você é o aluno novo? Ai, que bom que apareceu alguém!",
+                    "Meu irmão, o Marcelo, saiu pro Campus Leste pra ver o que estava acontecendo... e não voltou!",
+                    "Eu estudo umas esferas de energia nas aulas de física. Elas explodem e afastam qualquer coisa que chegue perto.",
+                    "Toma, vai te ajudar um pouco! Por favor, encontra o Marcelo...",
+                }, () =>
+                {
+                    d.gabrielaStep = GabrielaStep.FindMarcelo;
+                    GameProgress.Save();
+                    PlayerOrbs.GrantOrb(transform.position);
+                });
+                return true;
+
+            case GabrielaStep.FindMarcelo:
+                Say("Gabriela", new List<string> { "Encontrou o Marcelo? Ele foi pro Campus Leste, depois da saída da escola..." });
+                return true;
+
+            case GabrielaStep.Report:
+                Say("Gabriela", new List<string>
+                {
+                    "O Marcelo voltou! Ele disse que você acabou com os slimes que cercavam ele.",
+                    "Obrigada de verdade. Fica com a última esfera que eu tinha, você vai precisar mais do que eu.",
+                    "Lembra: elas recarregam quando você descansa numa cafeteira.",
+                }, () =>
+                {
+                    d.gabrielaStep = GabrielaStep.Done;
+                    GameProgress.Save();
+                    PlayerOrbs.GrantOrb(transform.position);
+                });
+                return true;
+        }
+
+        Say("Gabriela", new List<string> { "Oi! O que tem feito?" });
+        return true;
+    }
+
+    // Marcelo (irmão da Gabriela), cercado de slimes no Campus Leste durante a missão.
+    private bool Marcelo()
+    {
+        ProgressData d = GameProgress.Data;
+        if (d.gabrielaStep != GabrielaStep.FindMarcelo) return false; // fora da missão: diálogo original
+
+        if (d.marceloSlimeKills < GameProgress.MarceloSlimes)
+        {
+            Say("Marcelo", new List<string> { "Socorro! Esses slimes não me deixam sair daqui!" });
+            return true;
+        }
+
+        Say("Marcelo", new List<string>
+        {
+            "Ufa... valeu! Achei que ia virar gosma.",
+            "A Gabriela te mandou? Ela se preocupa demais... mas dessa vez ainda bem.",
+            "Toma, ela me deu uma dessas esferas antes de eu sair. Não consegui nem usar de tanto medo.",
+            "Vou voltar pra escola. Avisa ela que eu tô bem, tá?",
+        }, () =>
+        {
+            d.gabrielaStep = GabrielaStep.Report;
+            GameProgress.Save();
+            PlayerOrbs.GrantOrb(transform.position);
+            MarceloRescue.LeaveForSchool(gameObject);
+        });
         return true;
     }
 }

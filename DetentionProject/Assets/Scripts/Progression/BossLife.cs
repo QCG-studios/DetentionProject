@@ -63,26 +63,53 @@ public class BossLife : EnemyLife
         BoxCollider2D box = GetComponent<BoxCollider2D>();
         SpriteRenderer sr = GetComponent<SpriteRenderer>();
         if (box == null || sr == null || sr.sprite == null) return;
-        Bounds b = sr.sprite.bounds;
+        FitBox(box, sr.sprite);
+    }
+
+    private void FitBox(BoxCollider2D box, Sprite sprite)
+    {
+        if (TryGetVisibleBounds(sprite, out Bounds body))
+        {
+            // Os quadros dos chefes têm muito espaço vazio (ex.: Golem 5x5, asas da Rainha).
+            // A hitbox de dano cobre só o corpo visível, um pouco mais estreita que o desenho.
+            box.offset = body.center;
+            box.size = bossId == BossId.Golem
+                ? new Vector2(body.size.x * 0.92f, body.size.y * 0.95f)
+                : new Vector2(body.size.x * 0.8f, body.size.y * 0.85f);
+            return;
+        }
+        Bounds b = sprite.bounds;
         box.offset = b.center;
         box.size = b.size * autoColliderScale;
     }
 
+    /// <summary>
+    /// Caixa da parte visível do sprite: usa os vértices da malha "Tight" (que contorna os pixels
+    /// opacos) em vez do retângulo do quadro inteiro.
+    /// </summary>
+    private static bool TryGetVisibleBounds(Sprite sprite, out Bounds bounds)
+    {
+        bounds = default;
+        Vector2[] verts = sprite.vertices;
+        if (verts == null || verts.Length < 3) return false;
+        bounds = new Bounds(verts[0], Vector3.zero);
+        foreach (Vector2 v in verts) bounds.Encapsulate(v);
+        // Malha "FullRect": os vértices são o quadro todo, não ajudam
+        return bounds.size.x < sprite.bounds.size.x * 0.98f || bounds.size.y < sprite.bounds.size.y * 0.98f;
+    }
+
     private void EnsurePhysics()
     {
-        if (CompareTag("Untagged")) gameObject.tag = "Enemy"; // dano por contato no player
+        // Dano por contato no player. O Golem não machuca só de encostar: o dano dele vem
+        // dos golpes anunciados (BossController), senão bater nele de perto era sempre punido.
+        if (CompareTag("Untagged") && bossId != BossId.Golem) gameObject.tag = "Enemy";
 
         if (GetComponent<Collider2D>() == null)
         {
             BoxCollider2D box = gameObject.AddComponent<BoxCollider2D>();
             box.isTrigger = true;
             SpriteRenderer sr = GetComponent<SpriteRenderer>();
-            if (sr != null && sr.sprite != null)
-            {
-                Bounds b = sr.sprite.bounds;
-                box.offset = b.center;
-                box.size = b.size * autoColliderScale;
-            }
+            if (sr != null && sr.sprite != null) FitBox(box, sr.sprite);
         }
 
         if (GetComponent<Rigidbody2D>() == null)
@@ -99,9 +126,14 @@ public class BossLife : EnemyLife
         if (dead) return;
         // Antes da luta começar (player longe) ou durante a troca de fase, o chefe não toma dano.
         if (controller != null && (!controller.FightStarted || controller.IsInvulnerable)) return;
+        // Golem cansado/preso (núcleo exposto) toma dano extra: é a hora de bater nele.
+        if (controller != null) amount = Mathf.Max(1, Mathf.RoundToInt(amount * controller.DamageMultiplier));
         base.TakeDamage(amount, Vector2.zero); // chefes não sofrem knockback
         GameUI.Instance.SetBossHealth(currentHealth / maxHealth);
     }
+
+    /// <summary>Chefes não são empurrados (nem pela espada, nem pelo NavMeshAgent).</summary>
+    protected override void ApplyKnockback(Vector2 direction) { }
 
     protected override void Die()
     {
