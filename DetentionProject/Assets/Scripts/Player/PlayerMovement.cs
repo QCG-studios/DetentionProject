@@ -19,6 +19,9 @@ public class PlayerMovement : MonoBehaviour
     /// <summary>Multiplicador de velocidade (o Pudim aumenta permanentemente).</summary>
     [HideInInspector] public float speedMultiplier = 1f;
 
+    /// <summary>Redução temporária de velocidade durante o golpe da espada.</summary>
+    [HideInInspector] public float attackSpeedFactor = 1f;
+
     /// <summary>Última direção em que o player andou (mira do controle sem analógico direito).</summary>
     public Vector2 LastDirection => _lastDir;
     private Vector2 _playerDir;
@@ -109,7 +112,7 @@ public class PlayerMovement : MonoBehaviour
 
         if (!_isDodging)
         {
-            _playerRigidBody.MovePosition(_playerRigidBody.position + _playerDir * _playerSpd * speedMultiplier * Time.fixedDeltaTime);
+            _playerRigidBody.MovePosition(_playerRigidBody.position + _playerDir * _playerSpd * speedMultiplier * attackSpeedFactor * Time.fixedDeltaTime);
             _playerAnimator.SetFloat(_horizontal, _playerDir.x);
             _playerAnimator.SetFloat(_vertical, _playerDir.y);     
         }
@@ -125,6 +128,9 @@ public class PlayerMovement : MonoBehaviour
 
     private void Flip()
     {
+        // Durante o golpe o player fica virado para onde atacou (senão a hitbox espelha no meio do golpe)
+        if (attackSpeedFactor < 1f) return;
+
         if (_playerDir.x > 0)
         {
             transform.eulerAngles = new Vector2(0f, 0f);

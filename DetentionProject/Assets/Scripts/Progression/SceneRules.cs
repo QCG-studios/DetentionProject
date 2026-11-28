@@ -25,6 +25,7 @@ public static class SceneRules
         {
             case nameof(Loader.Scene.FirstFloor):
                 AddQuestGiver(scene, "Alice", QuestNpc.Alice);
+                QuestSlimes.Spawn(); // se o player saiu no meio da missão, os slimes voltam
                 foreach (ProgressLock l in LockTransitions(scene, "",
                     new[] { Loader.Scene.EastCampus, Loader.Scene.WestCampus }, ProgressRequirement.AliceQuestDone))
                 {
@@ -37,6 +38,7 @@ public static class SceneRules
 
             case nameof(Loader.Scene.SchoolInteriors):
                 LockStairsToDungeon(scene);
+                DirectorOffice.Ransack(scene);
                 SpawnSword(scene);
                 PlayerItems.RefillCoffee();
                 break;
@@ -148,7 +150,7 @@ public static class SceneRules
         return locks;
     }
 
-    /// <summary>Coloca a espada na sala do diretor (ao lado do buraco), se o player ainda não a pegou.</summary>
+    /// <summary>Coloca a espada na sala do diretor (sala do meio), se o player ainda não a pegou.</summary>
     private static void SpawnSword(Scene scene)
     {
         if (GameProgress.HasSword) return;
@@ -167,9 +169,7 @@ public static class SceneRules
         foreach (Collider2D c in sword.GetComponentsInChildren<Collider2D>(true))
             Object.DestroyImmediate(c);
 
-        SwordPickup pickup = sword.AddComponent<SwordPickup>();
-        foreach (Stair hole in Object.FindObjectsOfType<Stair>())
-            if (hole.gameObject.scene == scene) pickup.holeFocus = hole.transform;
+        sword.AddComponent<SwordPickup>();
     }
 
     private static void LockStairsToDungeon(Scene scene)

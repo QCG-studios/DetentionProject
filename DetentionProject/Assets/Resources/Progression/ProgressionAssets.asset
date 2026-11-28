@@ -15,4 +15,6 @@ MonoBehaviour:
   ronaldaPrefab: {fileID: 5365864347362959468, guid: 5b4f4b0776f6caf4f85586fba04117c9, type: 3}
   ronaldaOffsetFromLaura: {x: 2.5, y: 0}
   swordPrefab: {fileID: 7056042118500553386, guid: b83acc8f00538694a8857026506c4a77, type: 3}
-  swordPosition: {x: -13.5, y: 16}
+  swordPosition: {x: -15.5, y: 41.5}
+  slimePrefab: {fileID: 8528620333845963381, guid: f65918c7edc8ed8408f117720e8981de, type: 3}
+  spawnEffectPrefab: {fileID: 3198769586715465466, guid: c29ba50f5bbe9e44e91cc92a8cbdb2d1, type: 3}

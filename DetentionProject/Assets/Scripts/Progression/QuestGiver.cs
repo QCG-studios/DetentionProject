@@ -51,7 +51,7 @@ public class QuestGiver : MonoBehaviour
         ProgressData d = GameProgress.Data;
         bool hasSword = GameProgress.HasSword;
 
-        if (d.aliceQuest == QuestState.NotStarted)
+        if (d.aliceStep == AliceStep.NotStarted)
         {
             // Tutorial: Alice apresenta a escola e os controles.
             Say("Alice", new List<string>
@@ -64,10 +64,10 @@ public class QuestGiver : MonoBehaviour
                 "Se precisar parar um pouco, aperte " + GamepadSupport.Prompt("Esc", "Start") + " para abrir o menu de pausa.",
                 "Agora o mais estranho... o Diretor sumiu ontem à noite, e desde então tem uns barulhos esquisitos vindo da sala dele.",
                 "Lá fora também está perigoso, tem umas criaturas rondando o campus. Melhor ninguém sair da escola por enquanto.",
-                "A sala do diretor é a segunda porta da esquerda, aqui no corredor. Você podia dar uma olhada lá... eu não tenho coragem!",
+                "A sala do diretor é a porta do meio, aqui no corredor. Você podia dar uma olhada lá... eu não tenho coragem!",
             }, () =>
             {
-                d.aliceQuest = hasSword ? QuestState.ReadyToTurnIn : QuestState.Active;
+                d.aliceStep = AliceStep.FindSword;
                 GameProgress.Save();
             });
             return true;
@@ -75,27 +75,47 @@ public class QuestGiver : MonoBehaviour
 
         if (!hasSword)
         {
+            Say("Alice", new List<string> { "E aí, já foi na sala do diretor? É a porta do meio, aqui no corredor." });
+            return true;
+        }
+
+        if (d.aliceStep == AliceStep.FindSword)
+        {
             Say("Alice", new List<string>
             {
-                "E aí, já foi na sala do diretor? É a segunda porta da esquerda, aqui no corredor.",
+                "Uma espada?! Na sala do diretor? E estava tudo revirado lá dentro?",
+                "Espera... olha aquilo! Umas coisinhas verdes saindo do chão!",
+                GamepadSupport.Prompt(
+                    "Clique para atacar, mirando com o mouse. Espaço faz você esquivar.",
+                    "RB ataca, mirando com o analógico direito. B faz você esquivar."),
+                "Ataca elas com essa espada! Se der conta, te conto o que eu sei.",
+            }, () =>
+            {
+                d.aliceStep = AliceStep.FightSlimes;
+                d.aliceSlimeKills = 0;
+                GameProgress.Save();
+                QuestSlimes.Spawn();
             });
             return true;
         }
 
-        if (d.aliceQuest != QuestState.Done)
+        if (d.aliceStep == AliceStep.FightSlimes)
+        {
+            Say("Alice", new List<string> { $"Cuidado! Ainda tem slime por aí! ({d.aliceSlimeKills}/{GameProgress.AliceSlimes})" });
+            return true;
+        }
+
+        if (d.aliceStep == AliceStep.Report)
         {
             Say("Alice", new List<string>
             {
-                "Uma espada?! Na sala do diretor?",
-                "E um buraco no chão com uma energia estranha... isso não tem nada de normal.",
-                GamepadSupport.Prompt(
-                    "Clique para atacar, mirando com o mouse. Espaço faz você esquivar e X solta uma bola de fogo.",
-                    "RB ataca, mirando com o analógico direito. B faz você esquivar e RT solta uma bola de fogo."),
-                "Com isso você consegue se defender lá fora. A Laura foi para o Campus Leste e ainda não voltou...",
-                "Toma cuidado, tá?",
+                "Você conseguiu! Boa!",
+                "Essas criaturas estão aparecendo desde que o diretor sumiu... e lá fora deve estar pior.",
+                "A Laura foi para o Campus Leste antes de tudo começar e ainda não voltou. Você podia ver se ela está bem?",
+                "Ah, e " + GamepadSupport.Prompt("X", "RT") + " solta uma bola de fogo, se a coisa apertar. Toma cuidado, tá?",
             }, () =>
             {
-                d.aliceQuest = QuestState.Done;
+                d.aliceStep = AliceStep.Done;
                 GameProgress.Save();
             });
             return true;

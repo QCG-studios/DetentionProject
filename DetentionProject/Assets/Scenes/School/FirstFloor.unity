@@ -37440,63 +37440,6 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 8ab8b0e150ed3e146ae5ae8f2d3a4b21, type: 3}
---- !u!1001 &6207779438755306045
-PrefabInstance:
-  m_ObjectHideFlags: 0
-  serializedVersion: 2
-  m_Modification:
-    serializedVersion: 3
-    m_TransformParent: {fileID: 0}
-    m_Modifications:
-    - target: {fileID: 3740885796520598573, guid: 2d791abf1d636144cb0cbc90adaa6e6f, type: 3}
-      propertyPath: m_LocalPosition.x
-      value: -5.0111427
-      objectReference: {fileID: 0}
-    - target: {fileID: 3740885796520598573, guid: 2d791abf1d636144cb0cbc90adaa6e6f, type: 3}
-      propertyPath: m_LocalPosition.y
-      value: 14.971181
-      objectReference: {fileID: 0}
-    - target: {fileID: 3740885796520598573, guid: 2d791abf1d636144cb0cbc90adaa6e6f, type: 3}
-      propertyPath: m_LocalPosition.z
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 3740885796520598573, guid: 2d791abf1d636144cb0cbc90adaa6e6f, type: 3}
-      propertyPath: m_LocalRotation.w
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: 3740885796520598573, guid: 2d791abf1d636144cb0cbc90adaa6e6f, type: 3}
-      propertyPath: m_LocalRotation.x
-      value: -0
-      objectReference: {fileID: 0}
-    - target: {fileID: 3740885796520598573, guid: 2d791abf1d636144cb0cbc90adaa6e6f, type: 3}
-      propertyPath: m_LocalRotation.y
-      value: -0
-      objectReference: {fileID: 0}
-    - target: {fileID: 3740885796520598573, guid: 2d791abf1d636144cb0cbc90adaa6e6f, type: 3}
-      propertyPath: m_LocalRotation.z
-      value: -0
-      objectReference: {fileID: 0}
-    - target: {fileID: 3740885796520598573, guid: 2d791abf1d636144cb0cbc90adaa6e6f, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 3740885796520598573, guid: 2d791abf1d636144cb0cbc90adaa6e6f, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 3740885796520598573, guid: 2d791abf1d636144cb0cbc90adaa6e6f, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.z
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 8528620333845963381, guid: 2d791abf1d636144cb0cbc90adaa6e6f, type: 3}
-      propertyPath: m_Name
-      value: Gargole
-      objectReference: {fileID: 0}
-    m_RemovedComponents: []
-    m_RemovedGameObjects: []
-    m_AddedGameObjects: []
-    m_AddedComponents: []
-  m_SourcePrefab: {fileID: 100100000, guid: 2d791abf1d636144cb0cbc90adaa6e6f, type: 3}
 --- !u!1001 &7977855208087945124
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -37568,5 +37511,4 @@ SceneRoots:
   - {fileID: 380342119}
   - {fileID: 758391047}
   - {fileID: 1150892531744965278}
-  - {fileID: 6207779438755306045}
   - {fileID: 7977855208087945124}

@@ -28,6 +28,8 @@ public class EnemyLife : MonoBehaviour, IDamageable
     public static event System.Action<EnemyLife> OnEnemyKilled;
 
     protected bool canTakeDamage = true;
+    private int lastSwordSwing = -1;
+    private bool ignoreCooldown;
     protected bool isFlashing = false;
 
     protected SpriteRenderer _spriteRenderer;
@@ -43,8 +45,14 @@ public class EnemyLife : MonoBehaviour, IDamageable
     {
         if (collision.CompareTag("AttackHitBox"))
         {
+            // 1 dano por golpe de espada; golpes novos não esperam o tempo de invencibilidade
+            if (lastSwordSwing == Sword.SwingId) return;
+            lastSwordSwing = Sword.SwingId;
+
             Vector2 knockbackDirection = (transform.position - collision.transform.position).normalized;
+            ignoreCooldown = true;
             TakeDamage(1, knockbackDirection);
+            ignoreCooldown = false;
         }
         if (collision.CompareTag("FireBall"))
         {
@@ -70,10 +78,12 @@ public class EnemyLife : MonoBehaviour, IDamageable
 
     public virtual void TakeDamage(int amount, Vector2 knockbackDirection)
     {
-        if (!canTakeDamage || isFlashing || currentHealth <= 0) return;
+        if (currentHealth <= 0) return;
+        if ((!canTakeDamage || isFlashing) && !ignoreCooldown) return;
 
         currentHealth -= amount;
         CinemachineShake.Instance.shakeCamera(6f, 0.2f);
+        HitStop.Trigger(0.05f);
 
         if (_hitEffectCoroutine == null)
         {

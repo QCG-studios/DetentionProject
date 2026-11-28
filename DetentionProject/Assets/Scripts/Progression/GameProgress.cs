@@ -8,6 +8,16 @@ public enum BossId
     Director
 }
 
+/// <summary>Etapas do tutorial da Alice.</summary>
+public static class AliceStep
+{
+    public const int NotStarted = 0;   // ainda não falou com a Alice
+    public const int FindSword = 1;    // ir até a sala do diretor
+    public const int FightSlimes = 2;  // derrotar os 3 slimes que apareceram no corredor
+    public const int Report = 3;       // voltar e falar com a Alice
+    public const int Done = 4;
+}
+
 /// <summary>Estado de uma quest: 0 = não iniciada, 1 = em andamento, 2 = pronta para entregar, 3 = concluída.</summary>
 public static class QuestState
 {
@@ -35,7 +45,8 @@ public class ProgressData
     public bool hasCandyBag;     // Saco de Balas da Laura (item de quest)
 
     // Quests
-    public int aliceQuest;        // tutorial: Alice apresenta a escola e manda olhar a sala do diretor
+    public int aliceStep;         // tutorial da Alice (ver AliceStep)
+    public int aliceSlimeKills;
     public bool swordCutsceneSeen;
     public int lauraQuest;
     public int lauraSlimeKills;
@@ -51,6 +62,7 @@ public class ProgressData
 /// </summary>
 public static class GameProgress
 {
+    public const int AliceSlimes = 3;
     public const int LauraSlimesNeeded = 8;
     public const int RonaldaSlimesNeeded = 15;
     public const int CoffeeMaxCharges = 3;
@@ -179,12 +191,16 @@ public static class GameProgress
     {
         ProgressData d = Data;
 
-        if (d.aliceQuest == QuestState.NotStarted && !HasSword)
+        if (d.aliceStep == AliceStep.NotStarted && !HasSword)
             return "Fale com a Alice no corredor da escola";
         if (!HasSword)
-            return "Investigue a sala do diretor (segunda porta da esquerda no corredor)";
-        if (d.aliceQuest != QuestState.Done)
+            return "Investigue a sala do diretor (porta do meio, no corredor)";
+        if (d.aliceStep < AliceStep.FightSlimes)
             return "Volte e conte para a Alice o que você encontrou";
+        if (d.aliceStep == AliceStep.FightSlimes)
+            return $"Derrote os slimes do corredor ({d.aliceSlimeKills}/{AliceSlimes})";
+        if (d.aliceStep == AliceStep.Report)
+            return "Fale com a Alice";
 
         if (d.lauraQuest == QuestState.NotStarted)
             return "Vá ao Campus Leste e fale com a Laura";

@@ -36,7 +36,7 @@ public class ProgressLock : MonoBehaviour
         ProgressData d = GameProgress.Data;
         switch (requirement)
         {
-            case ProgressRequirement.AliceQuestDone: return d.aliceQuest == QuestState.Done;
+            case ProgressRequirement.AliceQuestDone: return d.aliceStep == AliceStep.Done;
             case ProgressRequirement.LauraQuestDone: return d.lauraQuest == QuestState.Done;
             case ProgressRequirement.GolemCore: return d.hasGolemCore;
             case ProgressRequirement.QueenBeeDefeated: return d.queenBeeDefeated;
