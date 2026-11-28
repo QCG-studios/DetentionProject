@@ -49,6 +49,10 @@ public abstract class EnemyMovement : MonoBehaviour
     private float nextAttackTime;
     private float contactUntil;
     private Vector3 lungeTarget;
+    private Vector3 recoverPoint;
+    private float lastMoveTime = -10f;
+    private bool animMoving;
+    private float lastFlip = -10f;
     private Coroutine action;
     private SpriteRenderer sprite;
     private Color baseColor = Color.white;
@@ -129,8 +133,25 @@ public abstract class EnemyMovement : MonoBehaviour
         ResetLook();
     }
 
+    private EnemyLife life;
+    private bool dead;
+
+    /// <summary>Morreu: para de se mover e de atacar (a animação de morte toca por 0,6 s).</summary>
+    private void StopForDeath()
+    {
+        dead = true;
+        contactUntil = 0f;
+        if (action != null) { StopCoroutine(action); action = null; }
+        EnemyCoordinator.Leave(this);
+        ResetLook();
+        if (EnsureNavMesh()) { agent.isStopped = true; agent.velocity = Vector3.zero; }
+    }
+
     protected void Update()
     {
+        if (dead) return;
+        if (life == null) life = GetComponent<EnemyLife>();
+        if (life != null && life.IsDefeated) { StopForDeath(); return; }
         if (!EnsureNavMesh()) return;
         if (!agent.updatePosition)
         {
@@ -173,8 +194,13 @@ public abstract class EnemyMovement : MonoBehaviour
             case State.Wander: Wander(); break;
             case State.Engage: Engage(distance); break;
             case State.Recover:
+                agent.isStopped = false;
+                if (Time.time < stateUntil) MoveTo(recoverPoint);
+                else state = State.Engage;
+                break;
             case State.Stagger:
                 if (Time.time >= stateUntil) { agent.isStopped = false; state = State.Engage; }
+                else agent.isStopped = true;
                 break;
             // Windup e Lunge são conduzidos por corrotina
         }
@@ -277,6 +303,7 @@ public abstract class EnemyMovement : MonoBehaviour
     {
         // Preparar: para, achata e pisca (o player vê que vem golpe)
         state = State.Windup;
+        if (animator != null && IsSlime) animator.SetTrigger("Attack"); // animação de ataque do slime
         agent.isStopped = true;
         agent.velocity = Vector3.zero;
         float windup = Random.Range(0.3f, 0.45f);
@@ -331,18 +358,16 @@ public abstract class EnemyMovement : MonoBehaviour
         Vector2 away = ((Vector2)(transform.position - target.position)).normalized;
         float turn = Random.Range(30f, 60f) * strafeSign * Mathf.Deg2Rad;
         Vector2 diag = new Vector2(away.x * Mathf.Cos(turn) - away.y * Mathf.Sin(turn), away.x * Mathf.Sin(turn) + away.y * Mathf.Cos(turn));
-        agent.isStopped = false;
+        recoverPoint = transform.position + (Vector3)(diag * 2.2f);
         agent.speed = baseSpeed * speedMul * 0.8f;
         nextRepath = 0f;
-        MoveTo(transform.position + (Vector3)(diag * 2.2f));
     }
 
     /// <summary>Chamado pelo EnemyLife ao tomar dano.</summary>
     public void OnDamaged()
     {
         if (!initialized || !isActiveAndEnabled) return;
-        // No meio do avanço o pulo termina normalmente (cortar a corrotina deixava o empurrão pela metade)
-        if (state == State.Lunge) { recentHitTime = Time.time; return; }
+        // Golpe no meio do avanço: o knockback (AgentPush) assume o empurrão e o avanço é cancelado
         if (action != null) { StopCoroutine(action); action = null; }
         ResetLook();
         EnemyCoordinator.ReleaseToken(this);
@@ -360,9 +385,9 @@ public abstract class EnemyMovement : MonoBehaviour
             return;
         }
         state = State.Stagger;
-        stateUntil = Time.time + 0.25f;
+        stateUntil = Time.time + 0.3f;
         nextAttackTime = Mathf.Max(nextAttackTime, Time.time + 0.6f);
-        if (EnsureNavMesh()) agent.isStopped = true;
+        // isStopped fica por conta do empurrão; sem empurrão (ex.: sem NavMesh) o Stagger termina sozinho
     }
 
     /// <summary>Fica parado um instante (ex.: abelha preparando o tiro).</summary>
@@ -376,6 +401,15 @@ public abstract class EnemyMovement : MonoBehaviour
         Vector3 s = transform.localScale;
         s.x = Mathf.Abs(s.x) * (dir.x > 0 ? 1 : -1);
         transform.localScale = s;
+    }
+
+    private void FaceIfNeeded(Vector2 look)
+    {
+        bool wantsRight = look.x > 0f;
+        bool isRight = transform.localScale.x > 0f;
+        if (wantsRight == isRight) return;
+        lastFlip = Time.time;
+        Face(look);
     }
 
     private void SetLook(float sx, float sy, Color color)
@@ -397,12 +431,18 @@ public abstract class EnemyMovement : MonoBehaviour
     {
         if (animator == null) return;
         Vector3 v = agent.velocity;
-        bool moving = v.sqrMagnitude > 0.01f || state == State.Lunge;
-        animator.SetBool("isMoving", moving);
-        Vector3 dir = state == State.Lunge ? (lungeTarget - transform.position).normalized : v.normalized;
-        animator.SetFloat("Horizontal", dir.x);
-        animator.SetFloat("Vertical", dir.y);
-        if (state != State.Windup && state != State.Lunge && Mathf.Abs(dir.x) > 0.05f) Face(dir);
+        if (v.sqrMagnitude > 0.04f || state == State.Lunge) lastMoveTime = Time.time;
+        // "andando" só muda depois de um tempinho parado: o slime (aos pulinhos) não fica reiniciando a animação
+        bool moving = Time.time - lastMoveTime < 0.3f;
+        if (moving != animMoving) { animMoving = moving; animator.SetBool("isMoving", moving); }
+        Vector3 dir = v.sqrMagnitude > 0.04f ? v.normalized : Vector3.zero;
+        if (dir != Vector3.zero) { animator.SetFloat("Horizontal", dir.x); animator.SetFloat("Vertical", dir.y); }
+
+        // Lutando: olha para o player; andando: para onde vai. Vira no máximo a cada 0,3 s e com folga
+        // (antes o lado trocava a cada quadro, espelhando o slime parado)
+        if (state == State.Windup || state == State.Lunge) return;
+        Vector2 look = state == State.Wander || target == null ? (Vector2)dir : (Vector2)(target.position - transform.position);
+        if (Mathf.Abs(look.x) > (state == State.Wander ? 0.3f : 0.35f) && Time.time - lastFlip > 0.3f) FaceIfNeeded(look);
     }
 
     private void DetectPlayer()

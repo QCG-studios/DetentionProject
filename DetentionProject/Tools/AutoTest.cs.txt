@@ -189,6 +189,7 @@ public class AutoTest : MonoBehaviour
         if (name == "pausa") yield return ScenarioPause();
         if (name == "portas") yield return ScenarioDoors();
         if (name == "ia") yield return ScenarioAI();
+        if (name == "slime") yield return ScenarioSlime();
         if (name == "gargula")
         {
             yield return LoadScene(Loader.Scene.EastCampus, 1);
@@ -386,6 +387,89 @@ public class AutoTest : MonoBehaviour
             }
         }
         else Log("Gargula nao encontrada no Campus Leste");
+    }
+
+    // Um slime, quadro a quadro: 12 s so o slime atacando; depois 14 s com o player golpeando a cada 1 s
+    private IEnumerator ScenarioSlime()
+    {
+        yield return LoadScene(Loader.Scene.EastCampus, 1);
+        Vector3 start = Player.transform.position, c = start;
+        bool found = false;
+        for (int r = 2; r <= 14 && !found; r += 2)
+            for (int a = 0; a < 12 && !found; a++)
+            {
+                Vector3 cand = start + Quaternion.Euler(0, 0, a * 30) * Vector3.right * r;
+                if (!UnityEngine.AI.NavMesh.SamplePosition(cand, out UnityEngine.AI.NavMeshHit hc, 0.3f, UnityEngine.AI.NavMesh.AllAreas)) continue;
+                bool open = true;
+                for (int k = 0; k < 8 && open; k++)
+                    open = UnityEngine.AI.NavMesh.SamplePosition(cand + Quaternion.Euler(0, 0, k * 45) * Vector3.right * 3f, out _, 0.3f, UnityEngine.AI.NavMesh.AllAreas);
+                if (open) { c = hc.position; found = true; }
+            }
+        c.z = 0;
+        Teleport(c);
+        yield return Wait(0.6f);
+        Vector3 sp = c + new Vector3(4f, 0, 0);
+        GameObject go = Instantiate(ProgressionAssets.Instance.slimePrefab, sp, Quaternion.identity);
+        SceneManager.MoveGameObjectToScene(go, SceneManager.GetActiveScene());
+        EnemyLife life = go.GetComponent<EnemyLife>();
+        EnemyMovement brain = go.GetComponent<EnemyMovement>();
+        Animator an = go.GetComponent<Animator>();
+        AgentPush.MaxConcurrent = 0;
+
+        typeof(EnemyLife).GetField("currentHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(life, 500f);
+        int jumps = 0, reversals = 0, flips = 0, toggles = 0, frames = 0, hits = 0, hitLunge = 0;
+        int flipsIdle = 0, stuck = 0;
+        Vector2 lastPos = go.transform.position, lastDelta = Vector2.zero;
+        float lastSign = Mathf.Sign(go.transform.localScale.x);
+        bool lastMoving = an.GetBool("isMoving");
+        float t0 = Time.realtimeSinceStartup, nextHit = 2f, hitAt = -1f;
+        string hitState = "";
+        Vector2 hitPos = Vector2.zero;
+        EnemyMovement.TotalLunges = 0;
+        var seq = new System.Text.StringBuilder();
+        string[] wanted = { "Windup", "Lunge", "Recover", "Engage" };
+        int wantedIndex = 0;
+        float stillSince = Time.realtimeSinceStartup;
+        while (Time.realtimeSinceStartup - t0 < 30f)
+        {
+            float t = Time.realtimeSinceStartup - t0;
+            HealPlayer();
+            if (go == null) { Log("   slime destruido"); break; }
+            frames++;
+            Vector2 pos = go.transform.position;
+            Vector2 d = pos - lastPos;
+            string st = brain.StateName;
+
+            // Golpe forçado exatamente no estado pedido (um ciclo: preparar, avançar, recuar, cercar)
+            if (t > nextHit && st == wanted[wantedIndex])
+            {
+                wantedIndex = (wantedIndex + 1) % wanted.Length;
+                nextHit = t + 1.1f;
+                hits++;
+                if (st == "Lunge") hitLunge++;
+                Vector2 dir = ((Vector2)go.transform.position - (Vector2)Player.transform.position).normalized;
+                life.TakeDamage(1, dir * 1.6f);
+                hitAt = t; hitState = st; hitPos = pos;
+            }
+            float ms = Time.deltaTime * 1000f;
+            float maxStep = Mathf.Max(0.35f, 30f * Time.deltaTime * 1.6f); // mais que ~48 u/s = teleporte
+            if (d.magnitude > maxStep)
+            {
+                jumps++;
+                if (jumps <= 6) { var ag = go.GetComponent<UnityEngine.AI.NavMeshAgent>(); Log($"     vetor={d} corpo={pos} (z={go.transform.position.z:0.00}) nextPos={ag.nextPosition} baseOffset={ag.baseOffset:0.00} updPos={ag.updatePosition} naMalha={ag.isOnNavMesh} raio={ag.radius:0.00} corpoAnterior={lastPos}"); }
+                if (jumps <= 12) Log($"   t={t:0.00}s TELEPORTE {d.magnitude:0.00} estado={st} dt={ms:0}ms ts={Time.timeScale:0.00} apos golpe em {hitState} ha {(t - hitAt):0.00}s");
+            }
+            if (d.magnitude > 0.03f && lastDelta.magnitude > 0.03f && Vector2.Angle(d, lastDelta) > 120f) { reversals++; if (reversals <= 8) Log($"   t={t:0.00}s REVERSAO estado={st} passo={d.magnitude:0.00} apos golpe em {hitState} ha {(t - hitAt):0.00}s"); }
+            float sign = Mathf.Sign(go.transform.localScale.x);
+            if (sign != lastSign) { flips++; if (d.magnitude < 0.02f) flipsIdle++; }
+            bool mov = an.GetBool("isMoving");
+            if (mov != lastMoving) toggles++;
+            if (d.magnitude > 0.005f) stillSince = Time.realtimeSinceStartup;
+            if (Time.realtimeSinceStartup - stillSince > 3f) { stuck++; stillSince = Time.realtimeSinceStartup; Log($"   t={t:0.00}s PARADO ha 3s estado={st}"); }
+            lastPos = pos; if (d.magnitude > 0.02f) lastDelta = d; lastSign = sign; lastMoving = mov;
+            yield return null;
+        }
+        Log($"SLIME: quadros={frames} golpes={hits} (no avanco={hitLunge}) teleportes={jumps} reversoes={reversals} viradas={flips} (parado={flipsIdle}) alternancias de isMoving={toggles} | travou {stuck}x | avancos={EnemyMovement.TotalLunges} | empurroes simultaneos (max)={AgentPush.MaxConcurrent}");
     }
 
     private IEnumerator ScenarioAI()
