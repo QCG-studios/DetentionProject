@@ -39,10 +39,10 @@ public class PlayerUltimate : MonoBehaviour
 
         GameObject fireball = Instantiate(fireballPrefab, fireballSpawnPoint.position, Quaternion.identity);
 
-        Vector3 mousePosition = Input.mousePosition;
-        mousePosition = Camera.main.ScreenToWorldPoint(mousePosition);
-        Vector2 direction = (mousePosition - fireballSpawnPoint.position);
-        direction.Normalize();
+        // Mouse: mira no cursor. Controle: analógico direito (ou a direção do movimento).
+        PlayerMovement movement = GetComponentInParent<PlayerMovement>();
+        Vector2 fallback = movement != null ? movement.LastDirection : Vector2.right;
+        Vector2 direction = GamepadSupport.GetAimDirection(fireballSpawnPoint.position, fallback);
 
         float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
         fireball.transform.rotation = Quaternion.Euler(0, 0, angle - 90);

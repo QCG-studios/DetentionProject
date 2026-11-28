@@ -18,6 +18,9 @@ public class PlayerMovement : MonoBehaviour
 
     /// <summary>Multiplicador de velocidade (o Pudim aumenta permanentemente).</summary>
     [HideInInspector] public float speedMultiplier = 1f;
+
+    /// <summary>Última direção em que o player andou (mira do controle sem analógico direito).</summary>
+    public Vector2 LastDirection => _lastDir;
     private Vector2 _playerDir;
     private Vector2 _lastDir = new Vector2(1,0);
 

@@ -204,7 +204,7 @@ public static class GameProgress
         else if (d.ronaldaQuest == QuestState.ReadyToTurnIn)
             s += "Extra: entregue as gosmas para a Ronalda\n";
         if (d.hasCoffee)
-            s += $"Café: {d.coffeeCharges}/{CoffeeMaxCharges}  [F]";
+            s += $"Café: {d.coffeeCharges}/{CoffeeMaxCharges}  [{GamepadSupport.UseItemKey}]";
         return s.TrimEnd('\n');
     }
 }

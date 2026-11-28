@@ -69,7 +69,7 @@ public class QuestGiver : MonoBehaviour
                 Say("Alice", new List<string>
                 {
                     $"Ainda faltam algumas! ({d.aliceKills}/{GameProgress.AliceKillsNeeded})",
-                    "Clique para atacar, Espaço para esquivar e Shift para correr.",
+                    GamepadSupport.Prompt("Clique para atacar, Espaço para esquivar e Shift para correr.", "RB ataca (mire com o analógico direito), B esquiva e A corre."),
                 });
                 return true;
 
@@ -121,7 +121,7 @@ public class QuestGiver : MonoBehaviour
                 {
                     "Você encontrou? Obrigada!",
                     "Toma, leva meu copo de café. O santo suco dos estudantes!",
-                    $"Aperte F para beber e recuperar vida. Ele tem {GameProgress.CoffeeMaxCharges} cargas e enche de novo quando você volta para a escola.",
+                    $"Aperte {GamepadSupport.UseItemKey} para beber e recuperar vida. Ele tem {GameProgress.CoffeeMaxCharges} cargas e enche de novo quando você volta para a escola.",
                     "Agora... o guardião da caverna fica no fundo dela. Boa sorte!",
                 }, () =>
                 {
@@ -130,7 +130,7 @@ public class QuestGiver : MonoBehaviour
                     d.hasCoffee = true;
                     d.coffeeCharges = GameProgress.CoffeeMaxCharges;
                     GameProgress.Save();
-                    GameUI.Instance.ShowMessage("Você obteve: Caneca de Café (F para curar)");
+                    GameUI.Instance.ShowMessage($"Você obteve: Caneca de Café ({GamepadSupport.UseItemKey} para curar)");
                 });
                 return true;
 

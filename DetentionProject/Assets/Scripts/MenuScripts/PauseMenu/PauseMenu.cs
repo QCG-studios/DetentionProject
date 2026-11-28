@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 
 public class PauseMenu : MonoBehaviour
 {
@@ -17,6 +18,7 @@ public class PauseMenu : MonoBehaviour
     public UIInputReader input;
 
     private int currentSelection = 0;
+    private int lastSelectFrame = -1;
     private Button[] menuButtons;
     private TextMeshProUGUI[] buttonTexts;
 
@@ -116,8 +118,22 @@ public class PauseMenu : MonoBehaviour
         menuButtons[currentSelection].Select();
     }
 
+    private void Update()
+    {
+        // Botão B do controle: fecha as opções ou volta ao jogo.
+        Gamepad g = Gamepad.current;
+        if (g == null || !g.buttonEast.wasPressedThisFrame) return;
+
+        if (optionsPanel.activeSelf) CloseOptionsPanel();
+        else if (pauseMenuUI.activeSelf) ResumeGame();
+    }
+
     private void SelectOption()
     {
+        // Confirm do UIInputReader e o Submit do EventSystem podem chegar no mesmo frame.
+        if (lastSelectFrame == Time.frameCount) return;
+        lastSelectFrame = Time.frameCount;
+
         switch (currentSelection)
         {
             case 0:

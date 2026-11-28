@@ -35,6 +35,7 @@ public class GameUI : MonoBehaviour
     private GameObject dialogueRoot;
     private TextMeshProUGUI dialogueName;
     private TextMeshProUGUI dialogueText;
+    private TextMeshProUGUI dialogueHint;
     private List<string> dialogueLines;
     private int dialogueIndex;
     private int dialogueOpenedFrame;
@@ -80,9 +81,10 @@ public class GameUI : MonoBehaviour
         Stretch(dialogueName.rectTransform, new Vector2(30, 20), new Vector2(-30, -16));
         dialogueText = Label("Text", dialogueRoot.transform, "", 30, TextAlignmentOptions.TopLeft);
         Stretch(dialogueText.rectTransform, new Vector2(30, 40), new Vector2(-30, -62));
-        TextMeshProUGUI hint = Label("Hint", dialogueRoot.transform, "[E / Espaço]  continuar", 20, TextAlignmentOptions.BottomRight);
-        hint.color = new Color(1, 1, 1, 0.6f);
-        Stretch(hint.rectTransform, new Vector2(30, 12), new Vector2(-30, -12));
+        dialogueHint = Label("Hint", dialogueRoot.transform, "", 20, TextAlignmentOptions.BottomRight);
+        dialogueHint.color = new Color(1, 1, 1, 0.6f);
+        Stretch(dialogueHint.rectTransform, new Vector2(30, 12), new Vector2(-30, -12));
+        GamepadSupport.OnDeviceChanged += RefreshPrompts;
         dialogueRoot.SetActive(false);
 
         // Mensagem rápida (centro inferior)
@@ -186,6 +188,7 @@ public class GameUI : MonoBehaviour
         dialogueOpenedFrame = Time.frameCount;
         dialogueName.text = speaker;
         dialogueText.text = lines[0];
+        RefreshPrompts();
         dialogueRoot.SetActive(true);
 
         GameObject player = GameObject.FindGameObjectWithTag("Player");
@@ -210,6 +213,13 @@ public class GameUI : MonoBehaviour
         System.Action done = dialogueFinished;
         dialogueFinished = null;
         done?.Invoke();
+    }
+
+    /// <summary>Atualiza as dicas de botão quando o jogador troca entre controle e teclado.</summary>
+    private void RefreshPrompts()
+    {
+        if (dialogueHint != null) dialogueHint.text = $"[{GamepadSupport.ContinueKey}]  continuar";
+        if (objectiveRoot != null && objectiveRoot.activeSelf) RefreshObjective();
     }
 
     public void CancelDialogue()

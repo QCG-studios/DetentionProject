@@ -69,9 +69,8 @@ public class Sword : MonoBehaviour
         SwordTrail.SetActive(true);
         _swordAnimator.SetTrigger("Attack");
 
-        Vector3 mousePos = Input.mousePosition;
-        Vector3 playerScreenPoint = Camera.main.WorldToScreenPoint(player.transform.position);
-        Vector3 direction = (mousePos - playerScreenPoint).normalized;
+        // Mouse: mira no cursor. Controle: analógico direito (ou a direção do movimento).
+        Vector3 direction = AimDirection();
 
         if (direction.x > 0)
         {
@@ -114,13 +113,17 @@ public class Sword : MonoBehaviour
     {
         if (isAttacking) return;
 
-        Vector3 mousePos = Input.mousePosition;
-        Vector3 playerScreenPoint = Camera.main.WorldToScreenPoint(player.transform.position);
-
-        Vector3 direction = mousePos - playerScreenPoint;
+        Vector3 direction = AimDirection();
         float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
 
         activeWeapon.transform.rotation = Quaternion.Euler(0, 0, angle);
+    }
+
+    private Vector2 AimDirection()
+    {
+        PlayerMovement movement = player.GetComponent<PlayerMovement>();
+        Vector2 fallback = movement != null ? movement.LastDirection : Vector2.right;
+        return GamepadSupport.GetAimDirection(player.transform.position, fallback);
     }
 
     private void AdjustWeaponSorting()
