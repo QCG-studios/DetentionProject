@@ -12,6 +12,11 @@ public class ProgressionAssets : ScriptableObject
     [Tooltip("Posição da Ronalda em relação à Laura no Campus Leste.")]
     public Vector2 ronaldaOffsetFromLaura = new Vector2(2.5f, 0f);
 
+    [Tooltip("Espada que fica na sala do diretor (Interiores da escola).")]
+    public GameObject swordPrefab;
+    [Tooltip("Posição da espada na cena SchoolInteriors (perto do buraco do subsolo).")]
+    public Vector2 swordPosition = new Vector2(-13.5f, 16f);
+
     private static ProgressionAssets instance;
 
     public static ProgressionAssets Instance

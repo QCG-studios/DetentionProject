@@ -19,6 +19,9 @@ public class ProgressLock : MonoBehaviour
     public ProgressRequirement[] requirements = new ProgressRequirement[0];
     [TextArea] public string lockedMessage = "Algo bloqueia a passagem...";
 
+    /// <summary>Opcional: mensagem calculada na hora (muda conforme o progresso).</summary>
+    public System.Func<string> messageProvider;
+
     public bool IsUnlocked()
     {
         foreach (ProgressRequirement r in requirements)
@@ -51,7 +54,7 @@ public class ProgressLock : MonoBehaviour
         ProgressLock progressLock = passage.GetComponent<ProgressLock>();
         if (progressLock == null || progressLock.IsUnlocked()) return true;
 
-        GameUI.Instance.ShowMessage(progressLock.lockedMessage);
+        GameUI.Instance.ShowMessage(progressLock.messageProvider != null ? progressLock.messageProvider() : progressLock.lockedMessage);
         return false;
     }
 

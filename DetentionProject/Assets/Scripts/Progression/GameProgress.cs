@@ -35,8 +35,8 @@ public class ProgressData
     public bool hasCandyBag;     // Saco de Balas da Laura (item de quest)
 
     // Quests
-    public int aliceQuest;
-    public int aliceKills;
+    public int aliceQuest;        // tutorial: Alice apresenta a escola e manda olhar a sala do diretor
+    public bool swordCutsceneSeen;
     public int lauraQuest;
     public int lauraSlimeKills;
     public int ronaldaQuest;
@@ -51,7 +51,6 @@ public class ProgressData
 /// </summary>
 public static class GameProgress
 {
-    public const int AliceKillsNeeded = 3;
     public const int LauraSlimesNeeded = 8;
     public const int RonaldaSlimesNeeded = 15;
     public const int CoffeeMaxCharges = 3;
@@ -143,6 +142,16 @@ public static class GameProgress
 
     public static bool CampusBossesDefeated => Data.queenBeeDefeated && Data.golemDefeated;
 
+    /// <summary>A espada fica salva no PlayerData (hasTakenSword), como no sistema original.</summary>
+    public static bool HasSword
+    {
+        get
+        {
+            PlayerData p = SaveManager.LoadPlayerData();
+            return p != null && p.hasTakenSword;
+        }
+    }
+
     public static string BossDisplayName(BossId boss)
     {
         switch (boss)
@@ -170,12 +179,12 @@ public static class GameProgress
     {
         ProgressData d = Data;
 
-        if (d.aliceQuest == QuestState.NotStarted)
+        if (d.aliceQuest == QuestState.NotStarted && !HasSword)
             return "Fale com a Alice no corredor da escola";
+        if (!HasSword)
+            return "Investigue a sala do diretor (segunda porta da esquerda no corredor)";
         if (d.aliceQuest != QuestState.Done)
-            return d.aliceKills >= AliceKillsNeeded
-                ? "Volte e fale com a Alice"
-                : $"Derrote as criaturas do corredor ({d.aliceKills}/{AliceKillsNeeded})";
+            return "Volte e conte para a Alice o que você encontrou";
 
         if (d.lauraQuest == QuestState.NotStarted)
             return "Vá ao Campus Leste e fale com a Laura";

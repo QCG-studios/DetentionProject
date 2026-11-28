@@ -32,6 +32,12 @@ public class GameUI : MonoBehaviour
     private GameObject objectiveRoot;
     private TextMeshProUGUI objectiveText;
     private TextMeshProUGUI sideText;
+    private TextMeshProUGUI objectiveTitle;
+    private TMP_Text sceneQuestText;      // texto do card "Quests" do #Canvas (card original de missões)
+    private bool objectiveVisible;
+    private RectTransform letterTop;
+    private RectTransform letterBottom;
+    private Coroutine letterboxRoutine;
     private GameObject dialogueRoot;
     private TextMeshProUGUI dialogueName;
     private TextMeshProUGUI dialogueText;
@@ -66,6 +72,7 @@ public class GameUI : MonoBehaviour
         // Objetivo (canto superior direito)
         objectiveRoot = Panel("Objective", transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-30, -30), new Vector2(600, 190), new Color(0, 0, 0, 0.55f));
         TextMeshProUGUI title = Label("Title", objectiveRoot.transform, "OBJETIVO", 26, TextAlignmentOptions.TopLeft);
+        objectiveTitle = title;
         Stretch(title.rectTransform, new Vector2(18, 10), new Vector2(-18, -8));
         title.color = new Color(1f, 0.85f, 0.35f);
         objectiveText = Label("Text", objectiveRoot.transform, "", 24, TextAlignmentOptions.TopLeft);
@@ -119,6 +126,12 @@ public class GameUI : MonoBehaviour
         ending.SetActive(false);
 
         objectiveRoot.SetActive(false);
+
+        // Barras de cinema (cutscenes)
+        letterTop = Panel("LetterboxTop", transform, new Vector2(0, 1), new Vector2(1, 1), Vector2.zero, new Vector2(0, 0), Color.black).GetComponent<RectTransform>();
+        letterBottom = Panel("LetterboxBottom", transform, new Vector2(0, 0), new Vector2(1, 0), Vector2.zero, new Vector2(0, 0), Color.black).GetComponent<RectTransform>();
+        letterTop.SetSiblingIndex(0);
+        letterBottom.SetSiblingIndex(0);
     }
 
     #region helpers
@@ -164,14 +177,98 @@ public class GameUI : MonoBehaviour
 
     public void SetObjectiveVisible(bool visible)
     {
-        objectiveRoot.SetActive(visible);
-        if (visible) RefreshObjective();
+        objectiveVisible = visible;
+        if (visible) sceneQuestText = null; // nova cena: procura o card de novo
+        RefreshObjective();
     }
 
+    /// <summary>
+    /// O objetivo principal vai no card original de missões do HUD (#Canvas > Quests).
+    /// O painel próprio só aparece pequeno, abaixo dele, para quest extra e café.
+    /// Se a cena não tiver o card, o painel próprio mostra tudo.
+    /// </summary>
     public void RefreshObjective()
     {
-        objectiveText.text = GameProgress.CurrentObjective();
-        sideText.text = GameProgress.SideInfo();
+        if (!objectiveVisible)
+        {
+            objectiveRoot.SetActive(false);
+            return;
+        }
+
+        if (sceneQuestText == null) sceneQuestText = FindSceneQuestText();
+
+        string objective = GameProgress.CurrentObjective();
+        string side = GameProgress.SideInfo();
+        RectTransform rt = objectiveRoot.GetComponent<RectTransform>();
+
+        if (sceneQuestText != null)
+        {
+            sceneQuestText.text = objective;
+            objectiveTitle.gameObject.SetActive(false);
+            objectiveText.gameObject.SetActive(false);
+            sideText.text = side;
+            Stretch(sideText.rectTransform, new Vector2(16, 8), new Vector2(-16, -8));
+            sideText.alignment = TextAlignmentOptions.Right;
+            rt.anchoredPosition = new Vector2(-30, -120);
+            rt.sizeDelta = new Vector2(560, string.IsNullOrEmpty(side) ? 0 : 34 + 26 * side.Split('\n').Length);
+            objectiveRoot.SetActive(!string.IsNullOrEmpty(side));
+        }
+        else
+        {
+            objectiveTitle.gameObject.SetActive(true);
+            objectiveText.gameObject.SetActive(true);
+            objectiveText.text = objective;
+            sideText.text = side;
+            Stretch(sideText.rectTransform, new Vector2(18, 10), new Vector2(-18, -130));
+            sideText.alignment = TextAlignmentOptions.BottomLeft;
+            rt.anchoredPosition = new Vector2(-30, -30);
+            rt.sizeDelta = new Vector2(600, 190);
+            objectiveRoot.SetActive(true);
+        }
+    }
+
+    private TMP_Text FindSceneQuestText()
+    {
+        foreach (TMP_Text t in FindObjectsOfType<TMP_Text>(true))
+        {
+            if (t.transform.IsChildOf(transform)) continue;
+            if (t.transform.parent != null && t.transform.parent.name == "Quests")
+            {
+                // Os objetivos são mais longos que o texto original: reduz a fonte se precisar.
+                if (!t.enableAutoSizing)
+                {
+                    t.fontSizeMax = t.fontSize;
+                    t.fontSizeMin = Mathf.Min(18f, t.fontSize);
+                    t.enableAutoSizing = true;
+                }
+                return t;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Barras pretas em cima e embaixo (cutscene).</summary>
+    public void SetLetterbox(bool on)
+    {
+        if (letterboxRoutine != null) StopCoroutine(letterboxRoutine);
+        letterboxRoutine = StartCoroutine(LetterboxRoutine(on ? 130f : 0f));
+        if (sceneQuestText != null) sceneQuestText.transform.parent.gameObject.SetActive(!on);
+        if (on) objectiveRoot.SetActive(false); else RefreshObjective();
+    }
+
+    private IEnumerator LetterboxRoutine(float target)
+    {
+        float start = letterTop.sizeDelta.y;
+        for (float t = 0; t < 0.5f; t += Time.unscaledDeltaTime)
+        {
+            float h = Mathf.Lerp(start, target, t / 0.5f);
+            letterTop.sizeDelta = new Vector2(0, h);
+            letterBottom.sizeDelta = new Vector2(0, h);
+            yield return null;
+        }
+        letterTop.sizeDelta = new Vector2(0, target);
+        letterBottom.sizeDelta = new Vector2(0, target);
+        letterboxRoutine = null;
     }
 
     #region dialogue
@@ -219,7 +316,7 @@ public class GameUI : MonoBehaviour
     private void RefreshPrompts()
     {
         if (dialogueHint != null) dialogueHint.text = $"[{GamepadSupport.ContinueKey}]  continuar";
-        if (objectiveRoot != null && objectiveRoot.activeSelf) RefreshObjective();
+        if (objectiveRoot != null && objectiveVisible) RefreshObjective();
     }
 
     public void CancelDialogue()
@@ -296,6 +393,7 @@ public class GameUI : MonoBehaviour
         dialogueFinished = null;
         HideBossBar();
         SetObjectiveVisible(false);
+        SetLetterbox(false);
         if (toastRoutine != null) StopCoroutine(toastRoutine);
         toastRoutine = null;
         toastGroup.alpha = 0;

@@ -24,18 +24,6 @@ public static class QuestTracker
         ProgressData d = GameProgress.Data;
         bool changed = false;
 
-        // Alice: derrotar as criaturas do corredor
-        if (d.aliceQuest == QuestState.Active && d.aliceKills < GameProgress.AliceKillsNeeded)
-        {
-            d.aliceKills++;
-            changed = true;
-            if (d.aliceKills >= GameProgress.AliceKillsNeeded)
-            {
-                d.aliceQuest = QuestState.ReadyToTurnIn;
-                GameUI.Instance.ShowMessage("Você derrotou as criaturas! Volte e fale com a Alice.");
-            }
-        }
-
         // Laura: um dos slimes da Caverna dos Slimes engoliu o saco de balas
         if (d.lauraQuest == QuestState.Active && IsSlimeCave)
         {

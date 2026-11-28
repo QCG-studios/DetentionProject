@@ -23,9 +23,8 @@ public class PlayerLoader : MonoBehaviour
         if (loadedPlayer != null)
         {
             Animator playerAnimator = player.GetComponent<Animator>();
-            if (loadedPlayer.hasTakenSword) {
-                activeWeapon.SetActive(true);
-            }
+            // Sem espada o player não ataca: ela fica na sala do diretor (Progression/SwordPickup.cs).
+            activeWeapon.SetActive(loadedPlayer.hasTakenSword);
             if (playerAnimator != null)
             {
                 switch (loadedPlayer.playerName)

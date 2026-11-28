@@ -14,3 +14,5 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   ronaldaPrefab: {fileID: 5365864347362959468, guid: 5b4f4b0776f6caf4f85586fba04117c9, type: 3}
   ronaldaOffsetFromLaura: {x: 2.5, y: 0}
+  swordPrefab: {fileID: 7056042118500553386, guid: b83acc8f00538694a8857026506c4a77, type: 3}
+  swordPosition: {x: -13.5, y: 16}

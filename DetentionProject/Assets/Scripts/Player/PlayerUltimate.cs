@@ -27,7 +27,8 @@ public class PlayerUltimate : MonoBehaviour
 
     private void OnUltimate()
     {
-        if (canCast)
+        // A bola de fogo só fica disponível depois de pegar a espada.
+        if (canCast && GameProgress.HasSword)
         {
             StartCoroutine(CastFireball());
         }

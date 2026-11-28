@@ -25,13 +25,19 @@ public static class SceneRules
         {
             case nameof(Loader.Scene.FirstFloor):
                 AddQuestGiver(scene, "Alice", QuestNpc.Alice);
-                LockTransitions(scene, "A Alice pediu sua ajuda no corredor.\nFale com ela antes de sair da escola.",
-                    new[] { Loader.Scene.EastCampus, Loader.Scene.WestCampus }, ProgressRequirement.AliceQuestDone);
+                foreach (ProgressLock l in LockTransitions(scene, "",
+                    new[] { Loader.Scene.EastCampus, Loader.Scene.WestCampus }, ProgressRequirement.AliceQuestDone))
+                {
+                    l.messageProvider = () => GameProgress.HasSword
+                        ? "A Alice quer falar com você antes de você sair."
+                        : "Está perigoso lá fora...\nMelhor não sair da escola por enquanto.";
+                }
                 PlayerItems.RefillCoffee();
                 break;
 
             case nameof(Loader.Scene.SchoolInteriors):
                 LockStairsToDungeon(scene);
+                SpawnSword(scene);
                 PlayerItems.RefillCoffee();
                 break;
 
@@ -124,20 +130,46 @@ public static class SceneRules
             interaction.gameObject.AddComponent<QuestGiver>().npc = QuestNpc.Ronalda;
     }
 
-    private static void LockTransitions(Scene scene, string message, Loader.Scene[] destinations, params ProgressRequirement[] reqs)
+    private static System.Collections.Generic.List<ProgressLock> LockTransitions(Scene scene, string message, Loader.Scene[] destinations, params ProgressRequirement[] reqs)
     {
+        var locks = new System.Collections.Generic.List<ProgressLock>();
         foreach (MapTransition t in Object.FindObjectsOfType<MapTransition>())
         {
             if (t.gameObject.scene != scene) continue;
             if (System.Array.IndexOf(destinations, t.Destination) < 0) continue;
-            ProgressLock.Add(t.gameObject, message, reqs);
+            locks.Add(ProgressLock.Add(t.gameObject, message, reqs));
         }
         foreach (Door d in Object.FindObjectsOfType<Door>())
         {
             if (d.gameObject.scene != scene) continue;
             if (System.Array.IndexOf(destinations, d.Destination) < 0) continue;
-            ProgressLock.Add(d.gameObject, message, reqs);
+            locks.Add(ProgressLock.Add(d.gameObject, message, reqs));
         }
+        return locks;
+    }
+
+    /// <summary>Coloca a espada na sala do diretor (ao lado do buraco), se o player ainda não a pegou.</summary>
+    private static void SpawnSword(Scene scene)
+    {
+        if (GameProgress.HasSword) return;
+        ProgressionAssets assets = ProgressionAssets.Instance;
+        if (assets == null || assets.swordPrefab == null) return;
+
+        GameObject sword = Object.Instantiate(assets.swordPrefab, (Vector3)assets.swordPosition, Quaternion.identity);
+        sword.name = "DirectorSword";
+        SceneManager.MoveGameObjectToScene(sword, scene);
+
+        // Remove a interação antiga (SwordInteractable do Tutorial) e usa a coleta por contato.
+        foreach (SwordInteractable old in sword.GetComponentsInChildren<SwordInteractable>(true))
+            Object.DestroyImmediate(old);
+        foreach (GameEventListener listener in sword.GetComponentsInChildren<GameEventListener>(true))
+            Object.DestroyImmediate(listener.gameObject);
+        foreach (Collider2D c in sword.GetComponentsInChildren<Collider2D>(true))
+            Object.DestroyImmediate(c);
+
+        SwordPickup pickup = sword.AddComponent<SwordPickup>();
+        foreach (Stair hole in Object.FindObjectsOfType<Stair>())
+            if (hole.gameObject.scene == scene) pickup.holeFocus = hole.transform;
     }
 
     private static void LockStairsToDungeon(Scene scene)
@@ -148,7 +180,7 @@ public static class SceneRules
             if (stair.Destination != Loader.Scene.UndergroundDungeon) continue;
 
             ProgressLock.Add(stair.gameObject,
-                "Uma energia estranha bloqueia a escada para o subsolo...\nDerrote a Abelha Rainha e o Golem primeiro.",
+                "Uma energia estranha vem deste buraco...",
                 ProgressRequirement.CampusBossesDefeated);
         }
     }

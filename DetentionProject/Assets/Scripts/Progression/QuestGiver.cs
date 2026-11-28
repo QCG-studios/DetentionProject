@@ -49,48 +49,60 @@ public class QuestGiver : MonoBehaviour
     private bool Alice()
     {
         ProgressData d = GameProgress.Data;
-        switch (d.aliceQuest)
+        bool hasSword = GameProgress.HasSword;
+
+        if (d.aliceQuest == QuestState.NotStarted)
         {
-            case QuestState.NotStarted:
-                Say("Alice", new List<string>
-                {
-                    "Ei! Você é aluno novo, né? Eu sou a Alice, do 3º ano.",
-                    "Tem umas criaturas estranhas aparecendo no corredor desde ontem... e o Diretor sumiu.",
-                    $"Que tal atacar aquelas coisinhas com essa espada? Derrote {GameProgress.AliceKillsNeeded} delas e te dou um negócio bem legal!",
-                }, () =>
-                {
-                    d.aliceQuest = QuestState.Active;
-                    d.aliceKills = 0;
-                    GameProgress.Save();
-                });
-                return true;
-
-            case QuestState.Active:
-                Say("Alice", new List<string>
-                {
-                    $"Ainda faltam algumas! ({d.aliceKills}/{GameProgress.AliceKillsNeeded})",
-                    GamepadSupport.Prompt("Clique para atacar, Espaço para esquivar e Shift para correr.", "RB ataca (mire com o analógico direito), B esquiva e A corre."),
-                });
-                return true;
-
-            case QuestState.ReadyToTurnIn:
-                Say("Alice", new List<string>
-                {
-                    "Você conseguiu! Boa!",
-                    "Os portões para os campi estão liberados. A Laura estava no Campus Leste pedindo ajuda.",
-                    "Dizem que um guardião antigo acordou na caverna de lá... e que a Floresta Rosa, no oeste, foi tomada por abelhas.",
-                    "Toma cuidado lá fora!",
-                }, () =>
-                {
-                    d.aliceQuest = QuestState.Done;
-                    GameProgress.Save();
-                });
-                return true;
-
-            default:
-                Say("Alice", new List<string> { $"Como vai, {PlayerName}? " + GameProgress.CurrentObjective() + "." });
-                return true;
+            // Tutorial: Alice apresenta a escola e os controles.
+            Say("Alice", new List<string>
+            {
+                $"Ei! Você é o aluno novo, né? Eu sou a Alice, do 3º ano. Prazer, {PlayerName}!",
+                "Deixa eu te mostrar a escola. " + GamepadSupport.Prompt(
+                    "Use W A S D para andar e segure Shift para correr.",
+                    "Use o analógico esquerdo para andar e segure A para correr."),
+                "As portas do corredor levam para as salas. É só chegar perto e apertar " + GamepadSupport.InteractKey + " para entrar ou para conversar com alguém.",
+                "Se precisar parar um pouco, aperte " + GamepadSupport.Prompt("Esc", "Start") + " para abrir o menu de pausa.",
+                "Agora o mais estranho... o Diretor sumiu ontem à noite, e desde então tem uns barulhos esquisitos vindo da sala dele.",
+                "Lá fora também está perigoso, tem umas criaturas rondando o campus. Melhor ninguém sair da escola por enquanto.",
+                "A sala do diretor é a segunda porta da esquerda, aqui no corredor. Você podia dar uma olhada lá... eu não tenho coragem!",
+            }, () =>
+            {
+                d.aliceQuest = hasSword ? QuestState.ReadyToTurnIn : QuestState.Active;
+                GameProgress.Save();
+            });
+            return true;
         }
+
+        if (!hasSword)
+        {
+            Say("Alice", new List<string>
+            {
+                "E aí, já foi na sala do diretor? É a segunda porta da esquerda, aqui no corredor.",
+            });
+            return true;
+        }
+
+        if (d.aliceQuest != QuestState.Done)
+        {
+            Say("Alice", new List<string>
+            {
+                "Uma espada?! Na sala do diretor?",
+                "E um buraco no chão com uma energia estranha... isso não tem nada de normal.",
+                GamepadSupport.Prompt(
+                    "Clique para atacar, mirando com o mouse. Espaço faz você esquivar e X solta uma bola de fogo.",
+                    "RB ataca, mirando com o analógico direito. B faz você esquivar e RT solta uma bola de fogo."),
+                "Com isso você consegue se defender lá fora. A Laura foi para o Campus Leste e ainda não voltou...",
+                "Toma cuidado, tá?",
+            }, () =>
+            {
+                d.aliceQuest = QuestState.Done;
+                GameProgress.Save();
+            });
+            return true;
+        }
+
+        Say("Alice", new List<string> { $"Como vai, {PlayerName}? " + GameProgress.CurrentObjective() + "." });
+        return true;
     }
 
     private bool Laura()
