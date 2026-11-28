@@ -1,0 +1,299 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.SceneManagement;
+
+// Teste automatizado (só existe no build de teste). Rode com:  Detention.exe -autotest <pasta>
+public class AutoTest : MonoBehaviour
+{
+    private string outDir;
+    private readonly StringBuilder log = new StringBuilder();
+    private int errors;
+    private int shot;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void Boot()
+    {
+        string[] args = System.Environment.GetCommandLineArgs();
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            if (args[i] == "-autotest")
+            {
+                GameObject go = new GameObject("[AutoTest]");
+                DontDestroyOnLoad(go);
+                go.AddComponent<AutoTest>().outDir = args[i + 1];
+            }
+        }
+    }
+
+    private void Awake()
+    {
+        Application.runInBackground = true;
+        Directory.CreateDirectory(outDir);
+        Application.logMessageReceived += (msg, stack, type) =>
+        {
+            if (type == LogType.Exception || type == LogType.Error)
+            {
+                errors++;
+                if (errors < 60) log.AppendLine($"[{type}] {msg}\n   {stack?.Split('\n')[0]}");
+            }
+        };
+    }
+
+    private void Log(string s) { log.AppendLine(s); File.WriteAllText(Path.Combine(outDir, "log.txt"), log.ToString()); }
+
+    private IEnumerator Shot(string name)
+    {
+        yield return new WaitForEndOfFrame();
+        shot++;
+        ScreenCapture.CaptureScreenshot(Path.Combine(outDir, $"{shot:00}_{name}.png"));
+        yield return null;
+        yield return null;
+    }
+
+    private IEnumerator Press(Key key)
+    {
+        InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(key));
+        yield return null;
+        yield return null;
+        InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
+        yield return null;
+        yield return null;
+    }
+
+    private IEnumerator Wait(float s) { yield return new WaitForSecondsRealtime(s); }
+
+    private IEnumerator LoadScene(Loader.Scene scene, int spawn = -1)
+    {
+        if (spawn >= 0) ProgressionManager.SetPendingSpawn(spawn);
+        Loader.Load(scene);
+        float t = 0;
+        while (SceneManager.GetActiveScene().name != scene.ToString() && t < 30f) { t += Time.unscaledDeltaTime; yield return null; }
+        yield return Wait(1.5f);
+        Log($"Cena carregada: {SceneManager.GetActiveScene().name}");
+    }
+
+    private GameObject Player => GameObject.FindGameObjectWithTag("Player");
+
+    private void Teleport(Vector3 pos)
+    {
+        GameObject p = Player;
+        if (p == null) { Log("!! player não encontrado"); return; }
+        pos.z = p.transform.position.z;
+        p.transform.position = pos;
+        Rigidbody2D rb = p.GetComponent<Rigidbody2D>();
+        if (rb != null) rb.position = pos;
+    }
+
+    private GameObject FindByName(string contains)
+    {
+        foreach (GameObject root in SceneManager.GetActiveScene().GetRootGameObjects())
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                if (t.name.Contains(contains)) return t.gameObject;
+        return null;
+    }
+
+    private IEnumerator AdvanceDialogue(int max = 20)
+    {
+        for (int i = 0; i < max && GameUI.Instance.IsDialogueOpen; i++)
+        {
+            yield return Press(Key.E);
+            yield return Wait(0.15f);
+        }
+    }
+
+    private IEnumerator Start()
+    {
+        yield return Wait(2f);
+        yield return Shot("menu");
+
+        // ---------- jogo novo ----------
+        SaveManager.SavePlayerData(new PlayerData("Andre", false));
+        GameProgress.ResetProgress();
+        ProgressionManager.ResetSession();
+        yield return LoadScene(Loader.Scene.FirstFloor);
+        yield return Shot("firstfloor_inicio");
+
+        QuestGiver alice = null;
+        foreach (QuestGiver g in FindObjectsOfType<QuestGiver>()) if (g.npc == QuestNpc.Alice) alice = g;
+        Log("Alice encontrada: " + (alice != null));
+        if (alice != null) Teleport(alice.transform.position + new Vector3(0, -1.3f, 0));
+        yield return Wait(1f);
+        yield return Shot("corredor_alice_cafeteira");
+
+        // Saída bloqueada antes da espada
+        MapTransition exit = null;
+        foreach (MapTransition m in FindObjectsOfType<MapTransition>()) if (m.Destination == Loader.Scene.EastCampus) exit = m;
+        if (exit != null)
+        {
+            Vector3 back = Player.transform.position;
+            Teleport(exit.transform.position);
+            yield return Wait(0.6f);
+            yield return Shot("saida_bloqueada");
+            Log("Ainda no FirstFloor depois de tentar sair: " + (SceneManager.GetActiveScene().name == "FirstFloor"));
+            Teleport(back);
+            yield return Wait(0.5f);
+        }
+
+        // Diálogo da Alice (pela interação real: tecla E perto dela)
+        yield return Press(Key.E);
+        yield return Wait(0.5f);
+        Log("Diálogo da Alice aberto com E: " + GameUI.Instance.IsDialogueOpen);
+        yield return Shot("alice_dialogo");
+        yield return AdvanceDialogue();
+        Log("aliceStep depois do tutorial = " + GameProgress.Data.aliceStep);
+
+        // Diálogo original (DialogueGraph) do Marcelo
+        GameObject marcelo = FindByName("Marcelo");
+        if (marcelo != null)
+        {
+            Teleport(marcelo.transform.position + new Vector3(0, -1.2f, 0));
+            yield return Wait(0.8f);
+            yield return Press(Key.E);
+            yield return Wait(0.8f);
+            yield return Shot("marcelo_dialogo_original");
+            NPCDialogue nd = marcelo.GetComponentInChildren<NPCDialogue>(true);
+            for (int i = 0; i < 25 && nd != null && nd.isInConversation; i++)
+            {
+                yield return Press(i % 2 == 0 ? Key.Space : Key.Enter);
+                yield return Wait(0.25f);
+                if (i == 1) yield return Shot("marcelo_dialogo_2");
+            }
+            Log("Conversa do Marcelo terminou: " + (nd == null || !nd.isInConversation));
+            yield return Shot("marcelo_depois");
+        }
+
+        // Sala do diretor (porta do meio -> SpawnPoint4) + cutscene
+        yield return LoadScene(Loader.Scene.SchoolInteriors, 4);
+        yield return Wait(1.6f);
+        yield return Shot("cutscene_sala_diretor");
+        yield return Wait(2.2f);
+        yield return Shot("cutscene_dialogo");
+        yield return AdvanceDialogue();
+        yield return Wait(2.5f);
+        yield return AdvanceDialogue();
+        yield return Wait(2.5f);
+        yield return Shot("sala_diretor_revirada");
+        GameObject sword = FindByName("DirectorSword");
+        Log("Espada na sala: " + (sword != null));
+        if (sword != null) Teleport(sword.transform.position);
+        yield return Wait(1f);
+        Log("Pegou a espada: " + GameProgress.HasSword);
+        yield return Shot("espada_pega");
+
+        // Volta para a Alice: slimes
+        yield return LoadScene(Loader.Scene.FirstFloor, 6);
+        foreach (QuestGiver g in FindObjectsOfType<QuestGiver>()) if (g.npc == QuestNpc.Alice) alice = g;
+        if (alice != null) Teleport(alice.transform.position + new Vector3(0, -1.3f, 0));
+        yield return Wait(0.8f);
+        yield return Press(Key.E);
+        yield return Wait(0.4f);
+        yield return Shot("alice_espada_dialogo");
+        yield return AdvanceDialogue();
+        yield return Wait(0.35f);
+        yield return Shot("slimes_surgindo");
+        yield return Wait(1.5f);
+        yield return Shot("slimes");
+        QuestSlimeMarker[] slimes = FindObjectsOfType<QuestSlimeMarker>();
+        Log("Slimes da Alice: " + slimes.Length);
+        foreach (QuestSlimeMarker s in slimes)
+        {
+            EnemyLife life = s.GetComponent<EnemyLife>();
+            for (int i = 0; i < 20 && life != null; i++) { life.TakeDamage(1, Vector2.zero); yield return Wait(0.45f); }
+        }
+        yield return Wait(1f);
+        Log("aliceStep depois dos slimes = " + GameProgress.Data.aliceStep);
+        yield return Press(Key.E);
+        yield return Wait(0.4f);
+        yield return AdvanceDialogue();
+        Log("aliceStep final = " + GameProgress.Data.aliceStep);
+
+        // HUD com café e amuleto, carteira
+        KeyItems.Grant(KeyItem.Coffee, false);
+        KeyItems.Grant(KeyItem.Amulet);
+        yield return Wait(1f);
+        yield return Shot("hud_cafe_amuleto_aviso");
+        GameUI.Instance.OpenWallet();
+        yield return Wait(0.5f);
+        yield return Shot("carteira");
+        yield return Press(Key.RightArrow);
+        yield return Wait(0.3f);
+        yield return Shot("carteira_cafe");
+        GameUI.Instance.CloseWallet();
+        yield return Wait(0.5f);
+
+        // Beber café
+        PlayerLife pl = Player.GetComponent<PlayerLife>();
+        pl.TakeDamage(4, Vector2.zero);
+        yield return Wait(0.6f);
+        yield return Press(Key.F);
+        yield return Wait(0.4f);
+        yield return Shot("bebendo_cafe");
+        yield return Wait(1.2f);
+        Log($"Vida depois do café: {pl.CurrentHealth}/{pl.MaxHealth}, cargas {GameProgress.Data.coffeeCharges}");
+
+        // Cafeteira
+        Cafeteria caf = FindObjectOfType<Cafeteria>();
+        Log("Cafeteira no corredor: " + (caf != null) + (caf != null ? " pos=" + caf.transform.position : ""));
+        if (caf != null)
+        {
+            Teleport(caf.transform.position + new Vector3(0, -0.9f, 0));
+            yield return Wait(0.8f);
+            yield return Shot("cafeteira_prompt");
+            yield return Press(Key.E);
+            yield return Wait(2.8f);
+            yield return Shot("cafeteira_descansou");
+            Log($"Checkpoint: {GameProgress.Data.hasCheckpoint} {GameProgress.Data.checkpointScene}");
+        }
+
+        // Morte
+        pl = Player.GetComponent<PlayerLife>();
+        pl.TakeDamage(100, Vector2.zero);
+        yield return Wait(1.2f);
+        yield return Shot("morrendo");
+        yield return Wait(6f);
+        pl = Player != null ? Player.GetComponent<PlayerLife>() : null;
+        Rigidbody2D rb = Player != null ? Player.GetComponent<Rigidbody2D>() : null;
+        Log($"Depois de morrer: cena={SceneManager.GetActiveScene().name} vivo={(pl != null && !pl.IsDead)} vida={(pl != null ? pl.CurrentHealth : -1)} corpo={(rb != null ? rb.bodyType.ToString() : "?")}");
+        yield return Shot("depois_da_morte");
+
+        // Campus Leste: Laura, Ronalda, cafeteira
+        yield return LoadScene(Loader.Scene.EastCampus, 1);
+        QuestGiver laura = null;
+        foreach (QuestGiver g in FindObjectsOfType<QuestGiver>()) if (g.npc == QuestNpc.Laura) laura = g;
+        if (laura != null) Teleport(laura.transform.position + new Vector3(0, -1.3f, 0));
+        yield return Wait(1f);
+        yield return Shot("campus_leste_laura");
+        yield return Press(Key.E);
+        yield return Wait(0.5f);
+        Log("Diálogo da Laura aberto: " + GameUI.Instance.IsDialogueOpen);
+        yield return Shot("laura_dialogo");
+        yield return AdvanceDialogue();
+        yield return Wait(0.5f);
+        Log("Laura quest = " + GameProgress.Data.lauraQuest);
+
+        // Chefe: Abelha Rainha
+        yield return LoadScene(Loader.Scene.QueenBeeBattle, 1);
+        GameObject queen = FindByName("QueenBee");
+        if (queen != null) Teleport(queen.transform.position + new Vector3(0, -6f, 0));
+        yield return Wait(4f);
+        yield return Shot("chefe_rainha");
+        BossLife boss = queen != null ? queen.GetComponent<BossLife>() : null;
+        Log("BossLife na rainha: " + (boss != null));
+        for (int i = 0; i < 25 && boss != null && !boss.IsDead; i++) { boss.TakeDamage(1, Vector2.zero); yield return Wait(0.45f); }
+        yield return Wait(2f);
+        yield return Shot("chefe_fase2");
+        for (int i = 0; i < 40 && boss != null && !boss.IsDead; i++) { boss.TakeDamage(1, Vector2.zero); yield return Wait(0.45f); }
+        yield return Wait(3f);
+        yield return Shot("chefe_derrotado");
+        Log("Rainha derrotada: " + GameProgress.Data.queenBeeDefeated + " coroa=" + GameProgress.Data.hasHoneyCrown);
+
+        Log($"FIM. Erros/exceções no log: {errors}");
+        yield return Wait(1f);
+        Application.Quit();
+    }
+}

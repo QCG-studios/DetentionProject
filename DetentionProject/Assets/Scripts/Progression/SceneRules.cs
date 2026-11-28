@@ -147,10 +147,32 @@ public static class SceneRules
             QuestGiver giver = interaction.GetComponent<QuestGiver>();
             if (giver == null) giver = interaction.gameObject.AddComponent<QuestGiver>();
             giver.npc = npc;
+            RouteInteractionThroughNpc(npcRoot, interaction);
             return npcRoot.gameObject;
         }
         Debug.LogWarning($"NPC '{npcNameContains}' não encontrado em {scene.name}");
         return null;
+    }
+
+    /// <summary>
+    /// Alguns NPCs (ex.: Laura) tinham o evento de interação ligado direto no
+    /// NPCDialogue.StartConversation, sem checar a distância: apertar E em qualquer lugar
+    /// abria a conversa, e junto com a fala da quest apareciam duas conversas.
+    /// Aqui o evento passa a chamar NPCInteraction.Interact (que checa distância e quest).
+    /// </summary>
+    private static void RouteInteractionThroughNpc(Transform npcRoot, NPCInteraction interaction)
+    {
+        foreach (GameEventListener listener in npcRoot.GetComponentsInChildren<GameEventListener>(true))
+        {
+            bool rerouted = false;
+            for (int i = 0; i < listener.response.GetPersistentEventCount(); i++)
+            {
+                if (listener.response.GetPersistentMethodName(i) != "StartConversation") continue;
+                listener.response.SetPersistentListenerState(i, UnityEngine.Events.UnityEventCallState.Off);
+                rerouted = true;
+            }
+            if (rerouted) listener.response.AddListener((sender, data) => interaction.Interact());
+        }
     }
 
     private static void SpawnRonalda(Scene scene, GameObject laura)

@@ -42,6 +42,8 @@ public static class QuestTracker
         {
             d.ronaldaSlimeKills++;
             changed = true;
+            if (d.ronaldaSlimeKills < GameProgress.RonaldaSlimesNeeded)
+                GameUI.Instance.ShowMessage($"Gosmas para a Ronalda: {d.ronaldaSlimeKills}/{GameProgress.RonaldaSlimesNeeded}", 1.2f);
             if (d.ronaldaSlimeKills >= GameProgress.RonaldaSlimesNeeded)
             {
                 d.ronaldaQuest = QuestState.ReadyToTurnIn;

@@ -57,43 +57,51 @@ public class Cafeteria : MonoBehaviour
         Vector3Int start = grid.WorldToCell(desired);
         Vector3 cell = grid.cellSize;
 
+        // Procura a melhor célula num raio de 6: livre, com espaço na frente e, de preferência,
+        // encostada numa parede (como os outros objetos do cenário).
         Vector3Int best = start;
-        float bestDist = float.MaxValue;
-        bool found = false;
-        for (int r = 0; r <= 6 && !found; r++)
-        {
-            for (int dx = -r; dx <= r; dx++)
-                for (int dy = -r; dy <= r; dy++)
-                {
-                    if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != r) continue; // só o anel atual
-                    Vector3Int c = new Vector3Int(start.x + dx, start.y + dy, start.z);
-                    if (!IsFreeCell(grid, maps, c)) continue;
-                    float d = dx * dx + dy * dy * 1.5f; // prefere ficar na mesma linha
-                    if (d < bestDist) { bestDist = d; best = c; found = true; }
-                }
-        }
+        float bestScore = float.MaxValue;
+        for (int dx = -6; dx <= 6; dx++)
+            for (int dy = -6; dy <= 6; dy++)
+            {
+                Vector3Int c = new Vector3Int(start.x + dx, start.y + dy, start.z);
+                if (!IsFloor(maps, c) || !IsFloor(maps, c + Vector3Int.down)) continue;
+                if (!IsAreaClear(grid, c)) continue;
+                bool againstWall = IsSolid(maps, c + Vector3Int.up);
+                float score = dx * dx + dy * dy + (againstWall ? 0f : 60f);
+                if (score < bestScore) { bestScore = score; best = c; }
+            }
 
         Vector3 center = grid.GetCellCenterWorld(best);
         return new Vector3(center.x, center.y - cell.y * 0.5f, 0); // base da célula (pivô do sprite na base)
     }
 
-    private static bool IsFreeCell(Grid grid, Tilemap[] maps, Vector3Int c)
+    private static bool IsSolid(Tilemap[] maps, Vector3Int c)
+    {
+        foreach (Tilemap map in maps)
+            if (map.GetComponent<TilemapCollider2D>() != null && map.HasTile(c)) return true;
+        return false;
+    }
+
+    private static bool IsFloor(Tilemap[] maps, Vector3Int c)
     {
         bool ground = false;
-        Vector3Int above = c + Vector3Int.up;
         foreach (Tilemap map in maps)
         {
-            bool solid = map.GetComponent<TilemapCollider2D>() != null;
-            if (solid && (map.HasTile(c) || map.HasTile(above))) return false;
-            if (!solid && map.HasTile(c)) ground = true;
+            if (!map.HasTile(c)) continue;
+            if (map.GetComponent<TilemapCollider2D>() != null) return false;
+            ground = true;
         }
-        if (!ground) return false;
+        return ground;
+    }
 
-        // Nada sólido (árvores, móveis, NPCs) ocupando a área da cafeteira
-        Vector3 center = grid.GetCellCenterWorld(c) + new Vector3(0, grid.cellSize.y * 0.25f, 0);
-        foreach (Collider2D col in Physics2D.OverlapBoxAll(center, new Vector2(grid.cellSize.x * 0.9f, grid.cellSize.y * 1.4f), 0f))
+    /// <summary>Nada sólido (árvores, móveis, NPCs) ocupando a célula.</summary>
+    private static bool IsAreaClear(Grid grid, Vector3Int c)
+    {
+        Vector3 center = grid.GetCellCenterWorld(c);
+        foreach (Collider2D col in Physics2D.OverlapBoxAll(center, new Vector2(grid.cellSize.x * 0.9f, grid.cellSize.y * 0.9f), 0f))
         {
-            if (col.isTrigger || col.CompareTag("Player")) continue;
+            if (col.isTrigger || col.CompareTag("Player") || col is TilemapCollider2D || col is CompositeCollider2D) continue;
             return false;
         }
         return true;
