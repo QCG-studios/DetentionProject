@@ -13,6 +13,29 @@ using UnityEngine.AI;
 /// </summary>
 public static class AgentPush
 {
+    private static readonly System.Collections.Generic.Dictionary<NavMeshAgent, float> activeUntil =
+        new System.Collections.Generic.Dictionary<NavMeshAgent, float>();
+
+    /// <summary>Há um empurrão em andamento neste agent?</summary>
+    public static bool IsActive(NavMeshAgent agent) =>
+        agent != null && activeUntil.TryGetValue(agent, out float until) && Time.time < until;
+
+    /// <summary>
+    /// Devolve o controle ao agent se um empurrão foi interrompido no meio (a corrotina foi parada):
+    /// sem isto o inimigo ficava parado para sempre.
+    /// </summary>
+    public static void Recover(NavMeshAgent agent)
+    {
+        if (agent == null || agent.updatePosition || IsActive(agent)) return;
+        Transform body = agent.transform;
+        Vector3 keep = body.position;
+        if (agent.isActiveAndEnabled && agent.isOnNavMesh &&
+            NavMesh.SamplePosition(keep, out NavMeshHit hit, 1.5f, NavMesh.AllAreas))
+            agent.nextPosition = hit.position;
+        agent.updatePosition = true;
+        agent.isStopped = false;
+        body.position = keep;
+    }
     public static IEnumerator Push(NavMeshAgent agent, Vector2 delta, float duration, float stun = 0f)
     {
         if (agent == null || !agent.isActiveAndEnabled || !agent.isOnNavMesh) yield break;
@@ -25,6 +48,7 @@ public static class AgentPush
         if (NavMesh.Raycast(feetFrom, feetTo, out NavMeshHit hit, NavMesh.AllAreas)) feetTo = hit.position; // para na parede
 
         bool wasStopped = agent.isStopped;
+        activeUntil[agent] = Time.time + duration + stun + 0.2f;
         agent.isStopped = true;
         agent.updatePosition = false;
         Vector3 from = body.position;

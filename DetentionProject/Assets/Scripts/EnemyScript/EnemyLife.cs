@@ -139,6 +139,8 @@ public class EnemyLife : MonoBehaviour, IDamageable
         }
 
         ApplyKnockback(knockbackDirection);
+        EnemyMovement brain = GetComponent<EnemyMovement>();
+        if (brain != null) brain.OnDamaged();
 
         if (currentHealth <= 0)
         {

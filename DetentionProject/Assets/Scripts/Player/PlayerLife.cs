@@ -133,7 +133,7 @@ public class PlayerLife : MonoBehaviour, IDamageable
                 StartCoroutine(DamageCooldown());
             }
         }
-        if (collision.gameObject.CompareTag("Enemy") && canTakeDamage && !isDead)
+        if (collision.gameObject.CompareTag("Enemy") && canTakeDamage && !isDead && EnemyMovement.CanHurtOnContact(collision))
         {
             if (!isInTrigger)
             {

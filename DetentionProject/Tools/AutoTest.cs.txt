@@ -188,6 +188,7 @@ public class AutoTest : MonoBehaviour
         if (name == "cafeteiras") yield return ScenarioCafeterias();
         if (name == "pausa") yield return ScenarioPause();
         if (name == "portas") yield return ScenarioDoors();
+        if (name == "ia") yield return ScenarioAI();
         if (name == "fogo")
         {
             KeyItems.Grant(KeyItem.Amulet, false);
@@ -304,6 +305,106 @@ public class AutoTest : MonoBehaviour
             Log($"{scene}/{door} ({mt.Destination}) => chegou em {arrived} pos={p} | passagem mais perto: {nearest} a {best:0.0} | chão/NavMesh={onMesh}");
             yield return Shot($"porta_{scene}_{door}");
         }
+    }
+
+    private IEnumerator ScenarioAI()
+    {
+        yield return LoadScene(Loader.Scene.EastCampus, 1);
+        // Ponto aberto em todas as direções (anel de raio 3 inteiro no NavMesh), perto do spawn
+        Vector3 start = Player.transform.position, c = start;
+        bool found = false;
+        for (int r = 2; r <= 14 && !found; r += 2)
+            for (int a = 0; a < 12 && !found; a++)
+            {
+                Vector3 cand = start + Quaternion.Euler(0, 0, a * 30) * Vector3.right * r;
+                if (!UnityEngine.AI.NavMesh.SamplePosition(cand, out UnityEngine.AI.NavMeshHit hc, 0.3f, UnityEngine.AI.NavMesh.AllAreas)) continue;
+                bool open = true;
+                for (int k = 0; k < 8 && open; k++)
+                    open = UnityEngine.AI.NavMesh.SamplePosition(cand + Quaternion.Euler(0, 0, k * 45) * Vector3.right * 3f, out _, 0.3f, UnityEngine.AI.NavMesh.AllAreas);
+                if (open) { c = hc.position; found = true; }
+            }
+        c.z = 0;
+        Log("Arena do teste: " + c + " aberta=" + found);
+        EnemyMovement.TotalLunges = EnemyMovement.TotalFeints = EnemyMovement.TotalRetreats = 0;
+        Teleport(c);
+        yield return Wait(0.5f);
+        var slimes = new List<EnemyLife>();
+        for (int i = 0; i < 4; i++)
+        {
+            Vector3 p = c + Quaternion.Euler(0, 0, 30 + i * 70) * Vector3.right * 6f;
+            if (UnityEngine.AI.NavMesh.SamplePosition(p, out UnityEngine.AI.NavMeshHit h, 3f, UnityEngine.AI.NavMesh.AllAreas)) p = h.position;
+            p.z = 0;
+            GameObject s = Instantiate(ProgressionAssets.Instance.slimePrefab, p, Quaternion.identity);
+            SceneManager.MoveGameObjectToScene(s, SceneManager.GetActiveScene());
+            slimes.Add(s.GetComponent<EnemyLife>());
+        }
+        PlayerLife pl = Player.GetComponent<PlayerLife>();
+        int hitsTaken = 0, frames = 0, insideReach = 0, swings = 0, maxQuadrantsSum = 0;
+        float gapSum = 0; int gapSamples = 0;
+        float t0 = Time.realtimeSinceStartup, nextSwing = 1f, nextShot = 2f, nextDbg = 1f;
+        int lastHp = pl.CurrentHealth;
+        while (Time.realtimeSinceStartup - t0 < 20f)
+        {
+            float t = Time.realtimeSinceStartup - t0;
+            if (pl.CurrentHealth < lastHp) hitsTaken += lastHp - pl.CurrentHealth;
+            if (pl.CurrentHealth <= 3) pl.Heal(10);
+            lastHp = pl.CurrentHealth;
+            Vector3 pp = Player.transform.position;
+            var angles = new List<float>();
+            foreach (EnemyLife e in slimes)
+            {
+                if (e == null || e.IsDefeated) continue;
+                Vector2 d = e.transform.position - pp;
+                if (d.magnitude < 1.75f) insideReach++;
+                if (d.magnitude < 4f) angles.Add(Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
+                frames++;
+            }
+            if (angles.Count >= 3)
+            {
+                angles.Sort();
+                float gap = 360f - (angles[angles.Count - 1] - angles[0]);
+                for (int i = 1; i < angles.Count; i++) gap = Mathf.Max(gap, angles[i] - angles[i - 1]);
+                gapSum += gap; gapSamples++;
+            }
+            // Player parado golpeando o inimigo mais perto a cada segundo
+            if (t >= nextSwing)
+            {
+                nextSwing += 1f;
+                Teleport(c); // "parado": volta para o centro antes de cada golpe
+                EnemyLife near = null;
+                foreach (EnemyLife e in slimes) if (e != null && !e.IsDefeated && (near == null || Vector2.Distance(e.transform.position, pp) < Vector2.Distance(near.transform.position, pp))) near = e;
+                if (near != null)
+                {
+                    yield return MouseAt(near.transform.position, false);
+                    yield return MouseAt(near.transform.position, true);
+                    yield return null;
+                    yield return MouseAt(near.transform.position, false);
+                    swings++;
+                }
+            }
+            if (t >= nextDbg)
+            {
+                nextDbg += 2f;
+                var sb = new System.Text.StringBuilder($"   t={t:0}s:");
+                foreach (EnemyLife e in slimes)
+                {
+                    if (e == null || e.IsDefeated) continue;
+                    EnemyMovement m = e.GetComponent<EnemyMovement>();
+                    Vector2 d = e.transform.position - pp;
+                    Vector3 slot = EnemyCoordinator.GetSlot(m, pp, false, 0f);
+                    Vector2 sd = slot - pp;
+                    sb.Append($" [{m.StateName} ang={Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg:0} slot={Mathf.Atan2(sd.y, sd.x) * Mathf.Rad2Deg:0} dist={d.magnitude:0.0}]");
+                }
+                Log(sb.ToString());
+            }
+            if (t >= nextShot) { nextShot += 5f; yield return Shot("ia_" + Mathf.RoundToInt(t)); }
+            yield return null;
+        }
+        int alive = 0;
+        foreach (EnemyLife e in slimes) if (e != null && !e.IsDefeated) alive++;
+        Log($"IA 20s: golpes do player={swings} | dano levado={hitsTaken} | avanços={EnemyMovement.TotalLunges} fintas={EnemyMovement.TotalFeints} recuos após 2 golpes={EnemyMovement.TotalRetreats} | vivos={alive}/4");
+        Log($"IA: amostras com 3+ slimes perto={gapSamples}");
+        Log($"IA: tempo dentro do alcance da espada={(frames > 0 ? 100f * insideReach / frames : 0):0}% | maior vão entre inimigos em volta do player (média)={(gapSamples > 0 ? gapSum / gapSamples : 0):0}° (cercado = vão pequeno)");
     }
 
     private IEnumerator ScenarioPause()
