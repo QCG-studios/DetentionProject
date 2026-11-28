@@ -74,6 +74,7 @@ public class ProgressData
     public int ronaldaQuest;
     public int ronaldaSlimeKills;
     public int gabrielaStep;      // ver GabrielaStep
+    public bool ottoGaveOrbs;     // Otto (Caverna) deu os 2 orbes restantes
     public int marceloSlimeKills;
 
     public bool gameFinished;
@@ -101,7 +102,8 @@ public static class GameProgress
     public const int LauraSlimesNeeded = 8;
     public const int RonaldaSlimesNeeded = 15;
     public const int MarceloSlimes = 4;
-    public const int OrbsMax = 3;
+    public const int OrbsMax = 5;        // 3 da missão da Gabriela + 2 do Otto
+    public const int OrbsFromGabriela = 3;
     /// <summary>Cargas máximas do café: 2 no começo, +1 por chefe do campus derrotado (como o frasco de Estus).</summary>
     public static int CoffeeMaxCharges => 2 + (Data.golemDefeated ? 1 : 0) + (Data.queenBeeDefeated ? 1 : 0);
 

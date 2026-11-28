@@ -166,7 +166,8 @@ public class EnemyLife : MonoBehaviour, IDamageable
     {
         // Distância fixa (o knockbackForce de cada prefab é um impulso de Rigidbody, em outra escala)
         float distance = Mathf.Clamp(direction.magnitude, 0.5f, 1.6f) * 0.65f; // ~0,65 (normal) / ~1 (espada)
-        if (GetComponent<SlimeMovement>() != null) distance *= 1.7f; // slimes são leves: voam mais longe (~1,8 com a espada)
+        SlimeMovement slime = GetComponent<SlimeMovement>();
+        if (slime != null && slime.IsSlime) distance *= 2.4f; // slimes são leves: voam longe (~2,5 com a espada)
         yield return AgentPush.Push(agent, direction.normalized * distance, knockbackDuration);
     }
 

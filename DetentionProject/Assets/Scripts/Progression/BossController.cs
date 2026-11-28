@@ -43,6 +43,14 @@ public class BossController : MonoBehaviour
 
     public bool IsInvulnerable { get; private set; }
     public bool FightStarted => fightStarted;
+    /// <summary>Encostar no chefe machuca? (Rainha: só durante a investida; o Golem nunca, só pelos golpes.)</summary>
+    public bool DealsContactDamage => bossId != BossId.QueenBee || Time.time < queenContactUntil;
+    private float queenContactUntil;
+    /// <summary>Contadores do teste automático.</summary>
+    public static readonly int[] GolemAttackCounts = new int[4];
+    public static int TiredCount;
+    private int queenAttacksSinceTired;
+
     /// <summary>Multiplicador do dano recebido (Golem cansado toma dano dobrado).</summary>
     public float DamageMultiplier => damageMultiplier;
 
@@ -151,6 +159,7 @@ public class BossController : MonoBehaviour
     private IEnumerator QueenBeeTurn()
     {
         yield return FlyNearPlayer(phaseTwo ? 0.7f : 1f);
+        queenAttacksSinceTired++;
 
         int roll = Random.Range(0, 3);
         if (roll == 0)
@@ -166,7 +175,11 @@ public class BossController : MonoBehaviour
         else if (roll == 1)
         {
             yield return Telegraph(0.6f);
+            queenContactUntil = Time.time + 0.65f; // a investida machuca quem encostar
             yield return Dash(phaseTwo ? 17f : 13f, 0.55f);
+            queenContactUntil = 0f;
+            // Depois da investida ela fica tonta: hora de bater
+            yield return QueenTired(phaseTwo ? 1.5f : 2.1f);
         }
         else
         {
@@ -175,7 +188,49 @@ public class BossController : MonoBehaviour
             FireRadial(transform.position, 10, 6f, Random.Range(0f, 36f));
         }
 
+        // Mesmo sem investida, de tempos em tempos ela cansa
+        if (queenAttacksSinceTired >= 3) yield return QueenTired(phaseTwo ? 1.3f : 1.8f);
+
         yield return new WaitForSeconds(phaseTwo ? 0.6f : 1f);
+    }
+
+    /// <summary>
+    /// Rainha cansada: para no ar meio baixa, escurece, ganha estrelinhas e toma dano dobrado.
+    /// </summary>
+    private IEnumerator QueenTired(float duration)
+    {
+        TiredCount++;
+        queenAttacksSinceTired = 0;
+        damageMultiplier = 2f;
+        Vector3 rest = transform.position;
+
+        GameObject stars = new GameObject("EstrelasRainha");
+        stars.transform.SetParent(transform, false);
+        float top = sr != null && sr.sprite != null ? sr.sprite.bounds.max.y : 2f;
+        stars.transform.localPosition = new Vector3(0f, top * 0.9f, 0f);
+        SpriteRenderer[] stars2 = new SpriteRenderer[3];
+        for (int i = 0; i < stars2.Length; i++)
+            stars2[i] = BossFx.MakeSprite("Estrela", BossFx.Star, stars.transform.position, new Color(1f, 0.92f, 0.35f), "Player",
+                                          (sr != null ? sr.sortingOrder : 0) + 6, stars.transform);
+
+        Color tired = new Color(0.6f, 0.58f, 0.75f, baseColor.a);
+        for (float t = 0f; t < duration; t += Time.deltaTime)
+        {
+            if (life.IsDead) break;
+            float sink = Mathf.SmoothStep(0f, 1f, Mathf.Min(1f, t / 0.3f));
+            transform.position = rest + new Vector3(0f, -0.35f * sink + Mathf.Sin(t * 5f) * 0.08f, 0f);
+            if (sr != null) sr.color = Color.Lerp(baseColor, tired, sink);
+            for (int i = 0; i < stars2.Length; i++)
+            {
+                float a = t * 4f + i * Mathf.PI * 2f / stars2.Length;
+                if (stars2[i] != null) stars2[i].transform.localPosition = new Vector3(Mathf.Cos(a) * 0.9f, Mathf.Sin(a) * 0.3f, 0f);
+            }
+            yield return null;
+        }
+        Destroy(stars);
+        damageMultiplier = 1f;
+        if (sr != null) sr.color = baseColor;
+        transform.position = rest;
     }
 
     private IEnumerator DirectorTurn()
@@ -508,23 +563,49 @@ public class BossController : MonoBehaviour
         }
     }
 
+    // Saquinho embaralhado: os 4 golpes aparecem todos antes de repetir (antes, perto do player,
+    // ele só usava o golpe pesado). Conta os golpes para cansar de vez em quando, não sempre.
+    private readonly List<int> golemBag = new List<int>();
+    private int attacksSinceTired;
+
+    private int NextGolemAttack(float distance)
+    {
+        if (golemBag.Count == 0)
+        {
+            golemBag.AddRange(new[] { 0, 1, 2, 3 });
+            for (int i = golemBag.Count - 1; i > 0; i--)
+            {
+                int j = Random.Range(0, i + 1);
+                (golemBag[i], golemBag[j]) = (golemBag[j], golemBag[i]);
+            }
+        }
+        int pick = 0;
+        // Golpe pesado precisa do player perto; longe, usa outro do saquinho
+        if (distance > 5f)
+            for (int i = 0; i < golemBag.Count; i++) if (golemBag[i] != 0) { pick = i; break; }
+        int attack = golemBag[pick];
+        golemBag.RemoveAt(pick);
+        lastGolemAttack = attack;
+        GolemAttackCounts[attack]++;
+        attacksSinceTired++;
+        return attack;
+    }
+
+    /// <summary>Já fez golpes suficientes para cansar? (janela de vulnerabilidade menos frequente)</summary>
+    private bool ShouldTire()
+    {
+        if (attacksSinceTired < (phaseTwo ? 4 : 3)) return false;
+        attacksSinceTired = 0;
+        return true;
+    }
+
     private IEnumerator GolemTurn()
     {
         yield return GolemApproach(phaseTwo ? 2.2f : 3f, 3.4f);
         if (life.IsDead || player == null) yield break;
 
         float dist = Vector2.Distance(transform.position, player.position);
-        int attack;
-        if (dist <= 4.2f)
-        {
-            attack = 0; // perto: golpe pesado
-        }
-        else
-        {
-            attack = Random.Range(1, 4);
-            if (attack == lastGolemAttack) attack = Random.Range(1, 4); // evita repetir o mesmo
-        }
-        lastGolemAttack = attack;
+        int attack = NextGolemAttack(dist);
 
         switch (attack)
         {
@@ -828,8 +909,9 @@ public class BossController : MonoBehaviour
             yield break;
         }
 
-        // Punho preso no chão: janela para bater
-        yield return GolemTired(phaseTwo ? 1.8f : 2.4f, false);
+        // Punho preso no chão: às vezes ele cansa (janela para bater), às vezes já volta a lutar
+        if (ShouldTire()) yield return GolemTired(phaseTwo ? 1.6f : 2.1f, false);
+        else { IdleLook(); yield return new WaitForSeconds(0.45f); }
     }
 
     /// <summary>
@@ -838,6 +920,7 @@ public class BossController : MonoBehaviour
     /// </summary>
     private IEnumerator GolemTired(float duration, bool stunned)
     {
+        TiredCount++;
         Plant();
         damageMultiplier = 2f;
         Glow(0f, 2f, GlowOrange);
@@ -1016,8 +1099,10 @@ public class BossController : MonoBehaviour
         const float interval = 0.22f;
         StartCoroutine(RockRainSpawner(count, interval, fall));
 
-        // Vulnerável enquanto as pedras caem e um pouco depois
-        yield return GolemTired(count * interval + fall + (phaseTwo ? 0.7f : 1.1f), false);
+        // Enquanto as pedras caem ele só espera; depois, às vezes, fica cansado
+        for (float t = 0f; t < count * interval + fall && !life.IsDead; t += Time.deltaTime) yield return null;
+        if (life.IsDead) yield break;
+        if (ShouldTire()) yield return GolemTired(phaseTwo ? 1.6f : 2.1f, false);
     }
 
     private IEnumerator RockRainSpawner(int count, float interval, float fall)
@@ -1162,13 +1247,15 @@ public class BossController : MonoBehaviour
             // Bateu na parede: fica tonto
             Pose(Vector3.zero, 0.86f, 1.1f);
             ImpactFx(anchor + (Vector3)(dir * 1.3f), 1.6f, 9f, 0.08f);
-            yield return GolemTired(phaseTwo ? 2f : 2.6f, true);
+            attacksSinceTired = 0; // bateu na parede: sempre tonto, quem atraiu o golem é recompensado
+            yield return GolemTired(phaseTwo ? 1.9f : 2.5f, true);
         }
         else if (!hitPlayer)
         {
             // Errou: derrapa e fica sem fôlego
             BossFx.Dust(anchor, 6, 0.6f, 2f);
-            yield return GolemTired(phaseTwo ? 1.5f : 2f, false);
+            if (ShouldTire()) yield return GolemTired(phaseTwo ? 1.5f : 1.9f, false);
+            else yield return new WaitForSeconds(0.5f);
         }
         else
         {

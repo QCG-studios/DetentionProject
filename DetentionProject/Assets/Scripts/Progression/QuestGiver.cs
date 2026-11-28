@@ -8,7 +8,8 @@ public enum QuestNpc
     Ronalda,
     Bruno,
     Gabriela,
-    Marcelo
+    Marcelo,
+    Otto
 }
 
 /// <summary>
@@ -33,6 +34,7 @@ public class QuestGiver : MonoBehaviour
             case QuestNpc.Bruno: return Bruno();
             case QuestNpc.Gabriela: return Gabriela();
             case QuestNpc.Marcelo: return Marcelo();
+            case QuestNpc.Otto: return Otto();
         }
         return false;
     }
@@ -313,6 +315,39 @@ public class QuestGiver : MonoBehaviour
             GameProgress.Save();
             PlayerOrbs.GrantOrb(transform.position);
             MarceloRescue.LeaveForSchool(gameObject);
+        });
+        return true;
+    }
+
+    // Otto, na Caverna: dá os 2 orbes que faltam a quem já terminou a missão da Gabriela.
+    private bool Otto()
+    {
+        ProgressData d = GameProgress.Data;
+        if (d.ottoGaveOrbs)
+        {
+            Say("Otto", new List<string> { "Dê o seu 100%! Dificuldades abrem oportunidades! Não desista, cara!" });
+            return true;
+        }
+        if (d.gabrielaStep != GabrielaStep.Done)
+        {
+            Say("Otto", new List<string>
+            {
+                "Dê o seu 100%! Dificuldades abrem oportunidades! Não desista, cara!",
+                "Eu tenho umas esferas aqui... mas a Gabriela pediu para só dar a quem ajudasse o irmão dela.",
+            });
+            return true;
+        }
+        Say("Otto", new List<string>
+        {
+            "Você ajudou o Marcelo e a Gabriela? Isso sim é dar 100%!",
+            "Eu guardei as últimas duas esferas. São suas, você fez por merecer!",
+            "Não desista, cara!",
+        }, () =>
+        {
+            d.ottoGaveOrbs = true;
+            GameProgress.Save();
+            PlayerOrbs.GrantOrb(transform.position);
+            PlayerOrbs.GrantOrb(transform.position);
         });
         return true;
     }

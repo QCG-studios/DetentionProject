@@ -8,7 +8,7 @@ using UnityEngine.Rendering.Universal;
 /// <summary>
 /// Orbes azuis (TCC 3.4.7: "pequenas esferas azuis que indicam a disponibilidade das esferas,
 /// que geram pequenas explosões afastando os inimigos").
-/// Até 3 orbes, ganhos na missão da Gabriela. Q / LB solta uma explosão em volta do player que
+/// Até 5 orbes: 3 da missão da Gabriela e 2 do Otto (Caverna). Q / LB solta uma explosão em volta do player que
 /// empurra os inimigos (sem dano). As cargas só voltam ao descansar numa cafeteira.
 /// Adicionado ao player pelo ProgressionManager.
 /// </summary>

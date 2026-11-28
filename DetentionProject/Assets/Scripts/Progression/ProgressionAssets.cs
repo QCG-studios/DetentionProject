@@ -16,6 +16,8 @@ public class ProgressionAssets : ScriptableObject
     public GameObject gabrielaPrefab;
     [Tooltip("Marcelo, irmão da Gabriela, que aparece cercado de slimes no Campus Leste durante a missão.")]
     public GameObject marceloPrefab;
+    [Tooltip("Otto, na Caverna: dá os orbes que faltam.")]
+    public GameObject ottoPrefab;
 
     [Tooltip("Espada que fica na sala do diretor (Interiores da escola).")]
     public GameObject swordPrefab;

@@ -75,7 +75,7 @@ public class BossLife : EnemyLife
             box.offset = body.center;
             box.size = bossId == BossId.Golem
                 ? new Vector2(body.size.x * 0.92f, body.size.y * 0.95f)
-                : new Vector2(body.size.x * 0.8f, body.size.y * 0.85f);
+                : new Vector2(body.size.x * 0.95f, body.size.y); // Rainha e Diretor: o corpo todo, para dar para acertar
             return;
         }
         Bounds b = sprite.bounds;

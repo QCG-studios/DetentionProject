@@ -189,6 +189,24 @@ public class AutoTest : MonoBehaviour
         if (name == "pausa") yield return ScenarioPause();
         if (name == "portas") yield return ScenarioDoors();
         if (name == "ia") yield return ScenarioAI();
+        if (name == "gargula")
+        {
+            yield return LoadScene(Loader.Scene.EastCampus, 1);
+            EnemyMovement garg = null;
+            foreach (EnemyMovement e in FindObjectsOfType<EnemyMovement>()) if (e.IsGargoyle) { garg = e; break; }
+            Teleport(garg.transform.position + new Vector3(-4f, 0, 0));
+            int dmg = 0; PlayerLife pl2 = Player.GetComponent<PlayerLife>(); int last = pl2.CurrentHealth;
+            for (int i = 0; i < 24; i++)
+            {
+                yield return Wait(0.25f);
+                if (pl2.CurrentHealth < last) { dmg += last - pl2.CurrentHealth; }
+                if (pl2.CurrentHealth < 4) pl2.Heal(10);
+                last = pl2.CurrentHealth;
+                Log($"   gargula t={i * 0.25f:0.0}s dist={Vector2.Distance(garg.transform.position, Player.transform.position):0.00} estado={garg.StateName} avancos={garg.Lunges}");
+            }
+            Log($"gargula: dano no player parado={dmg}");
+        }
+        if (name == "rodada") yield return ScenarioRound();
         if (name == "fogo")
         {
             KeyItems.Grant(KeyItem.Amulet, false);
@@ -305,6 +323,69 @@ public class AutoTest : MonoBehaviour
             Log($"{scene}/{door} ({mt.Destination}) => chegou em {arrived} pos={p} | passagem mais perto: {nearest} a {best:0.0} | chão/NavMesh={onMesh}");
             yield return Shot($"porta_{scene}_{door}");
         }
+    }
+
+    private IEnumerator ScenarioRound()
+    {
+        // 1) Barra do chefe cheia no início + variedade de ataques + janelas (sem bater nele)
+        foreach (var (scene, bossName) in new[] { (Loader.Scene.QueenBeeBattle, "QueenBee"), (Loader.Scene.GolemBattle, "Golem") })
+        {
+            yield return LoadScene(scene, 1);
+            System.Array.Clear(BossController.GolemAttackCounts, 0, 4);
+            BossController.TiredCount = 0;
+            GameObject boss = FindByName(bossName);
+            Teleport(boss.transform.position + new Vector3(0, -5f, 0));
+            float t0 = Time.realtimeSinceStartup; bool shotBar = false;
+            while (Time.realtimeSinceStartup - t0 < 35f)
+            {
+                HealPlayer();
+                float el = Time.realtimeSinceStartup - t0;
+                if (!shotBar && el > 3.2f) { shotBar = true; yield return Shot("barra_" + bossName); }
+                // fica perto, girando em volta: assim ele usa todos os ataques
+                if (Time.frameCount % 60 == 0 && boss != null)
+                {
+                    Vector2 d = Random.insideUnitCircle.normalized * 4.5f;
+                    Teleport(boss.transform.position + (Vector3)d);
+                }
+                yield return null;
+            }
+            yield return Shot("fim_" + bossName);
+            Log($"{bossName} em 35s: ataques (pesado/arremesso/chuva/investida)={string.Join("/", BossController.GolemAttackCounts)} janelas de vulnerabilidade={BossController.TiredCount}");
+        }
+
+        // 2) Caverna: slimes espalhados e Otto
+        yield return LoadScene(Loader.Scene.Cave, 1);
+        int cs = 0;
+        foreach (EnemyMovement e in FindObjectsOfType<EnemyMovement>())
+            if (e.name.StartsWith("Slime da Caverna")) { cs++; Log("   " + e.name + " em " + e.transform.position + " naMalha=" + e.GetComponent<UnityEngine.AI.NavMeshAgent>().isOnNavMesh); }
+        GameObject otto = FindByName("Otto");
+        Log($"Caverna: {cs} slimes espalhados; Otto {(otto != null ? otto.transform.position.ToString() : "NAO")}");
+        if (otto != null) { Teleport(otto.transform.position + new Vector3(0, -1.5f, 0)); yield return Wait(1f); yield return Shot("otto_caverna"); }
+
+        // 3) Caverna dos Slimes: ativos e desempenho
+        yield return LoadScene(Loader.Scene.SlimeCave, 1);
+        int active = 0;
+        foreach (EnemyMovement e in FindObjectsOfType<EnemyMovement>()) if (e.name.Contains("Slime")) active++;
+        float frames = 0, ms = 0, worst = 0, p0 = Time.realtimeSinceStartup;
+        while (Time.realtimeSinceStartup - p0 < 8f) { frames++; ms += Time.unscaledDeltaTime; worst = Mathf.Max(worst, Time.unscaledDeltaTime); HealPlayer(); yield return null; }
+        Log($"Caverna dos Slimes: {active} slimes ativos; media {1000f * ms / frames:0.0} ms/quadro, pior {1000f * worst:0.0} ms");
+        yield return Shot("slimecave");
+
+        // 4) Gargula: se aproxima em linha reta ate o player
+        yield return LoadScene(Loader.Scene.EastCampus, 1);
+        EnemyMovement garg = null;
+        foreach (EnemyMovement e in FindObjectsOfType<EnemyMovement>()) if (e.IsGargoyle) { garg = e; break; }
+        if (garg != null)
+        {
+            Teleport(garg.transform.position + new Vector3(-7f, 0, 0));
+            for (int i = 0; i < 8; i++)
+            {
+                yield return Wait(0.6f);
+                HealPlayer();
+                Log($"   gargula ({garg.name}) t={(i + 1) * 0.6f:0.0}s dist={Vector2.Distance(garg.transform.position, Player.transform.position):0.00} estado={garg.StateName}");
+            }
+        }
+        else Log("Gargula nao encontrada no Campus Leste");
     }
 
     private IEnumerator ScenarioAI()

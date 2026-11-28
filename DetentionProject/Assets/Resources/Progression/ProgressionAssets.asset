@@ -16,6 +16,7 @@ MonoBehaviour:
   ronaldaOffsetFromLaura: {x: 2.5, y: 0}
   gabrielaPrefab: {fileID: 6684040053069402416, guid: 06647d7ad14e3ce4abb823b360a6b8a2, type: 3}
   marceloPrefab: {fileID: 5836545602278339803, guid: 5f8b376772929aa4e82fdd4aa8ce0855, type: 3}
+  ottoPrefab: {fileID: 2282183893775078039, guid: b58fcaea63f79984f873b1485debb4fc, type: 3}
   swordPrefab: {fileID: 7056042118500553386, guid: b83acc8f00538694a8857026506c4a77, type: 3}
   swordPosition: {x: -15.5, y: 41.5}
   slimePrefab: {fileID: 8528620333845963381, guid: f65918c7edc8ed8408f117720e8981de, type: 3}

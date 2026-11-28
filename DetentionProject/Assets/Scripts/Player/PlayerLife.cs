@@ -25,6 +25,7 @@ public class PlayerLife : MonoBehaviour, IDamageable
 
     private int currentHealth = 0;
     private bool canTakeDamage = true;
+    private Collider2D contactCollider;
 
     private SpriteRenderer spriteRenderer;
     private Material flashMaterial;
@@ -135,6 +136,7 @@ public class PlayerLife : MonoBehaviour, IDamageable
         }
         if (collision.gameObject.CompareTag("Enemy") && canTakeDamage && !isDead && EnemyMovement.CanHurtOnContact(collision))
         {
+            contactCollider = collision;
             if (!isInTrigger)
             {
                 StartCoroutine(DamageCooldown());
@@ -166,6 +168,12 @@ public class PlayerLife : MonoBehaviour, IDamageable
 
         while (isInTrigger && canTakeDamage && !isDead)
         {
+            // Contato que deixou de machucar (inimigo parou de avançar): o dano contínuo para
+            if (contactCollider != null && contactCollider.CompareTag("Enemy") && !EnemyMovement.CanHurtOnContact(contactCollider))
+            {
+                isInTrigger = false;
+                break;
+            }
             TakeDamage(1, Vector2.zero);
             canTakeDamage = false;
 

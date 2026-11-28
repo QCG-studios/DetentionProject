@@ -19,6 +19,7 @@ public class NpcNameLabel : MonoBehaviour
         foreach (NPCInteraction npc in Object.FindObjectsOfType<NPCInteraction>(true))
         {
             if (npc.gameObject.scene != scene) continue;
+            if (npc.name.ToLower().Contains("statue") || npc.name.ToLower().Contains("estatua")) continue; // estátua não é NPC
             if (npc.GetComponent<NpcNameLabel>() == null) npc.gameObject.AddComponent<NpcNameLabel>();
         }
     }

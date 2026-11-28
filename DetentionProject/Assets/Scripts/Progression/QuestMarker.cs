@@ -84,6 +84,7 @@ public class QuestMarker : MonoBehaviour
             case QuestNpc.Bruno: return !d.hasAmulet;
             case QuestNpc.Gabriela: return d.aliceStep == AliceStep.Done && (d.gabrielaStep == GabrielaStep.NotStarted || d.gabrielaStep == GabrielaStep.Report);
             case QuestNpc.Marcelo: return d.gabrielaStep == GabrielaStep.FindMarcelo;
+            case QuestNpc.Otto: return d.gabrielaStep == GabrielaStep.Done && !d.ottoGaveOrbs;
         }
         return false;
     }

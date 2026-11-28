@@ -43,14 +43,14 @@ public class Sword : MonoBehaviour
     [Tooltip("Duração do avanço até o inimigo (só existe avanço quando há um alvo).")]
     [SerializeField] private float lungeDuration = 0.08f;
     [Tooltip("Distância máxima para o golpe grudar num inimigo.")]
-    [SerializeField] private float magnetRange = 1.6f;
+    [SerializeField] private float magnetRange = 1.75f;
     [SerializeField] private float magnetAngle = 60f;
     [Tooltip("Distância em que o player para na frente do inimigo.")]
     [SerializeField] private float magnetStopDistance = 0.6f;
 
     [Header("Hitbox (arco)")]
     [SerializeField] private float hitboxInnerRadius = 0.15f;
-    [SerializeField] private float hitboxOuterRadius = 1.45f; // um pouco menor: era fácil demais acertar de longe
+    [SerializeField] private float hitboxOuterRadius = 1.6f;
     [SerializeField] private float hitboxArcDegrees = 150f;
     [SerializeField] private float hitboxHeightOffset = 0.25f;
 

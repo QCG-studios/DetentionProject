@@ -690,8 +690,9 @@ public class GameUI : MonoBehaviour
 
     public void SetBossHealth(float normalized)
     {
-        // A barra de vida ocupa os pixels 47..194 do sprite de 240 px
-        bossFill.fillAmount = (47f + 147f * Mathf.Clamp01(normalized)) / 240f;
+        // O preenchimento da Image é relativo à parte opaca do sprite (Unity desconta as margens
+        // transparentes), então a fração entra direta. Compensar a margem deixava a barra em ~81% cheia.
+        bossFill.fillAmount = Mathf.Clamp01(normalized);
     }
 
     public void HideBossBar() => bossRoot.SetActive(false);

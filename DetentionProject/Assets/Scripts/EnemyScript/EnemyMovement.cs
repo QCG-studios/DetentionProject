@@ -56,10 +56,22 @@ public abstract class EnemyMovement : MonoBehaviour
     private float recentHitTime = -10f;
     private int recentHits;
     private float holdUntil;
+    private bool sleeping;
 
     // Personalidade
     private float speedMul, waitMin, waitMax, feintChance, ringJitter;
     private int strafeSign;
+    private bool directChase; // gárgulas: perseguem como antes, mas com o ataque novo
+
+    /// <summary>
+    /// Tipo do inimigo pela textura do desenho ("gargula", "greenslime"...). Pelo nome não dá: as
+    /// gárgulas do Campus Leste estão na cena com o nome "GreenSlime Variant".
+    /// </summary>
+    private string Kind => sprite != null && sprite.sprite != null && sprite.sprite.texture != null
+        ? sprite.sprite.texture.name.ToLower() : name.ToLower();
+
+    public bool IsGargoyle => Kind.Contains("garg");
+    public bool IsSlime => Kind.Contains("slime");
 
     protected void Awake()
     {
@@ -68,6 +80,7 @@ public abstract class EnemyMovement : MonoBehaviour
         agent = GetComponent<NavMeshAgent>();
         agent.updateRotation = false;
         agent.updateUpAxis = false;
+        agent.obstacleAvoidanceType = ObstacleAvoidanceType.LowQualityObstacleAvoidance; // muitos inimigos: evita o custo da alta
         sprite = GetComponent<SpriteRenderer>();
     }
 
@@ -86,6 +99,8 @@ public abstract class EnemyMovement : MonoBehaviour
     /// <summary>Usado pelo PlayerLife: inimigos sem este componente (chefes) machucam sempre.</summary>
     public static bool CanHurtOnContact(Collider2D collider)
     {
+        BossController boss = collider.GetComponentInParent<BossController>();
+        if (boss != null) return boss.DealsContactDamage;
         EnemyMovement m = collider.GetComponentInParent<EnemyMovement>();
         return m == null || !m.enabled || m.DealsContactDamage;
     }
@@ -103,6 +118,7 @@ public abstract class EnemyMovement : MonoBehaviour
         feintChance = Random.Range(0.1f, 0.3f);
         ringJitter = Random.Range(-0.2f, 0.35f);
         strafeSign = Random.value < 0.5f ? -1 : 1;
+        directChase = IsGargoyle;
         nextAttackTime = Time.time + Random.Range(0.4f, 1.4f);
     }
 
@@ -127,7 +143,29 @@ public abstract class EnemyMovement : MonoBehaviour
 
         float distance = Vector2.Distance(transform.position, target.position);
         bool engaged = state != State.Wander;
-        if (!engaged && distance <= chaseRadius) { state = State.Engage; EnemyCoordinator.Join(this, IsRanged); }
+        // Desempenho (áreas cheias de inimigos): longe do player e sem lutar, quase não faz nada
+        if (!engaged && distance > 18f)
+        {
+            if (!sleeping)
+            {
+                sleeping = true;
+                agent.isStopped = true;
+                if (animator != null) animator.enabled = false;
+            }
+            return;
+        }
+        if (sleeping)
+        {
+            sleeping = false;
+            agent.isStopped = false;
+            if (animator != null) animator.enabled = true;
+        }
+
+        if (!engaged && distance <= chaseRadius)
+        {
+            state = State.Engage;
+            if (!directChase) EnemyCoordinator.Join(this, IsRanged); // gárgula não ocupa lugar no cerco
+        }
         else if (engaged && distance > chaseRadius * 1.6f) { Disengage(); }
 
         switch (state)
@@ -183,6 +221,18 @@ public abstract class EnemyMovement : MonoBehaviour
             return;
         }
 
+        if (directChase)
+        {
+            // Movimento antigo: vai direto até o player. Só para um pouco antes para o golpe ter aviso.
+            agent.speed = baseSpeed * speedMul;
+            bool close = distance < 1.6f;
+            agent.isStopped = close;
+            if (!close) MoveTo(player);
+            if (distance < 2.4f && Time.time >= nextAttackTime && EnemyCoordinator.TryTakeToken(this, false))
+                action = StartCoroutine(Attack());
+            return;
+        }
+
         Vector3 slot = EnemyCoordinator.GetSlot(this, player, false, ringJitter);
         float toSlot = Vector2.Distance(transform.position, slot);
         // Longe da posição: corre; perto dela: ronda de lado, mais devagar
@@ -218,7 +268,7 @@ public abstract class EnemyMovement : MonoBehaviour
     private void MoveTo(Vector3 goal)
     {
         if (Time.time < nextRepath) return;
-        nextRepath = Time.time + 0.12f;
+        nextRepath = Time.time + Random.Range(0.14f, 0.22f); // recalcula o caminho aos poucos, não todo mundo no mesmo quadro
         if (NavMesh.SamplePosition(goal, out NavMeshHit hit, 1.2f, NavMesh.AllAreas)) goal = hit.position;
         agent.SetDestination(goal);
     }

@@ -139,6 +139,12 @@ public static class SceneRules
                 LockTransitions(scene, RocksMessage,
                     new[] { Loader.Scene.PinkForestConectionCave }, ProgressRequirement.GolemCore);
                 PlaceRocks(scene, Loader.Scene.PinkForestConectionCave, "cave");
+                SpawnOtto(scene);
+                ScatterSlimes(scene, 7);
+                break;
+
+            case nameof(Loader.Scene.SlimeCave):
+                ThinSlimes(scene, 0.55f);
                 break;
 
             case nameof(Loader.Scene.WestCampus):
@@ -149,11 +155,11 @@ public static class SceneRules
                 break;
 
             case nameof(Loader.Scene.QueenBeeBattle):
-                SetupBoss(scene, "QueenBee", BossId.QueenBee, 40, false, 14f, 7f, 4);
+                SetupBoss(scene, "QueenBee", BossId.QueenBee, 52, false, 14f, 7f, 4);
                 break;
 
             case nameof(Loader.Scene.GolemBattle):
-                SetupBoss(scene, "Golem", BossId.Golem, 50, false, 13f, 5f, 0);
+                SetupBoss(scene, "Golem", BossId.Golem, 85, false, 13f, 5f, 0);
                 break;
 
             case nameof(Loader.Scene.DirectorBattle):
@@ -367,6 +373,96 @@ public static class SceneRules
         SceneManager.MoveGameObjectToScene(marcelo, scene);
         AttachQuest(marcelo, QuestNpc.Marcelo);
         MarceloRescue.SpawnSlimes(scene, pos);
+    }
+
+    /// <summary>Otto na Caverna, perto da entrada: dá os 2 orbes que faltam.</summary>
+    private static void SpawnOtto(Scene scene)
+    {
+        ProgressionAssets assets = ProgressionAssets.Instance;
+        if (assets == null || assets.ottoPrefab == null || FindInScene(scene, "Otto") != null) return;
+        GameObject spawn = FindSpawnPoint(scene, 1);
+        if (spawn == null) return;
+        Vector3 pos = Cafeteria.FindFreeCell(scene, spawn.transform.position + new Vector3(4.5f, 3.5f, 0f), false, false);
+        GameObject otto = Object.Instantiate(assets.ottoPrefab, pos, Quaternion.identity);
+        otto.name = "Otto";
+        otto.SetActive(true);
+        SceneManager.MoveGameObjectToScene(otto, scene);
+        AttachQuest(otto, QuestNpc.Otto);
+    }
+
+    /// <summary>
+    /// Poucos slimes espalhados pela Caverna, em pontos alcançáveis do NavMesh, longe da entrada,
+    /// da cafeteira, dos NPCs e das portas (sem amontoar num lugar só).
+    /// </summary>
+    private static void ScatterSlimes(Scene scene, int count)
+    {
+        ProgressionAssets assets = ProgressionAssets.Instance;
+        GameObject spawn = FindSpawnPoint(scene, 1);
+        if (assets == null || assets.slimePrefab == null || spawn == null) return;
+
+        Vector3 start = spawn.transform.position;
+        if (!UnityEngine.AI.NavMesh.SamplePosition(start, out UnityEngine.AI.NavMeshHit startHit, 3f, UnityEngine.AI.NavMesh.AllAreas)) return;
+
+        var avoid = new System.Collections.Generic.List<Vector3> { start };
+        foreach (Cafeteria c in Object.FindObjectsOfType<Cafeteria>()) avoid.Add(c.transform.position);
+        foreach (NPCInteraction n in Object.FindObjectsOfType<NPCInteraction>()) if (n.gameObject.scene == scene) avoid.Add(n.transform.position);
+        foreach (MapTransition t in Object.FindObjectsOfType<MapTransition>())
+            if (t.gameObject.scene == scene)
+            {
+                Collider2D col = t.GetComponent<Collider2D>();
+                avoid.Add(col != null ? col.bounds.center : t.transform.position);
+            }
+
+        // Só na área jogável: em volta das portas (há pedaços de malha soltos fora da caverna)
+        Bounds playable = new Bounds(avoid[0], Vector3.one * 6f);
+        foreach (Vector3 a in avoid) playable.Encapsulate(a);
+        playable.Expand(8f);
+
+        var chosen = new System.Collections.Generic.List<Vector3>();
+        Vector3[] verts = UnityEngine.AI.NavMesh.CalculateTriangulation().vertices;
+        if (verts.Length == 0) return;
+        var rng = new System.Random(20240);
+        var path = new UnityEngine.AI.NavMeshPath();
+        for (int i = 0; i < 900 && chosen.Count < count; i++)
+        {
+            Vector3 v = verts[rng.Next(verts.Length)];
+            Vector3 p = v + new Vector3((float)rng.NextDouble() * 4f - 2f, (float)rng.NextDouble() * 4f - 2f, 0f);
+            if (!UnityEngine.AI.NavMesh.SamplePosition(p, out UnityEngine.AI.NavMeshHit hit, 1f, UnityEngine.AI.NavMesh.AllAreas)) continue;
+            if (!playable.Contains(new Vector3(hit.position.x, hit.position.y, playable.center.z))) continue;
+            bool ok = true;
+            foreach (Vector3 a in avoid) if (Vector2.Distance(a, hit.position) < 8f) { ok = false; break; }
+            foreach (Vector3 a in chosen) if (ok && Vector2.Distance(a, hit.position) < 12f) ok = false;
+            if (!ok) continue;
+            // Só onde o player chega andando (há pedaços de malha soltos fora das paredes)
+            if (!UnityEngine.AI.NavMesh.CalculatePath(startHit.position, hit.position, UnityEngine.AI.NavMesh.AllAreas, path) ||
+                path.status != UnityEngine.AI.NavMeshPathStatus.PathComplete) continue;
+            chosen.Add(hit.position);
+        }
+        for (int i = 0; i < chosen.Count; i++)
+        {
+            GameObject slime = Object.Instantiate(assets.slimePrefab, new Vector3(chosen[i].x, chosen[i].y, 0f), Quaternion.identity);
+            slime.name = "Slime da Caverna " + (i + 1);
+            SceneManager.MoveGameObjectToScene(slime, scene);
+        }
+        Debug.Log($"Caverna: {chosen.Count} slimes espalhados");
+    }
+
+    /// <summary>Caverna dos Slimes: menos slimes (a concentração pesava) — mantém uma fração, sempre os mesmos.</summary>
+    private static void ThinSlimes(Scene scene, float keep)
+    {
+        int kept = 0, removed = 0, i = 0;
+        foreach (EnemyMovement e in Object.FindObjectsOfType<EnemyMovement>())
+        {
+            if (e.gameObject.scene != scene || e is SoldierBeeMovement) continue;
+            if (!e.name.Contains("Slime")) continue;
+            // Espalha o corte por igual (não remove um bloco de vizinhos)
+            bool stays = (i * 7919 % 100) < keep * 100f;
+            i++;
+            if (stays) { kept++; continue; }
+            e.gameObject.SetActive(false);
+            removed++;
+        }
+        Debug.Log($"Caverna dos Slimes: {kept} slimes ativos, {removed} removidos");
     }
 
     private static void AttachQuest(GameObject npcRoot, QuestNpc npc)
