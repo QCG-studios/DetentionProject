@@ -189,6 +189,8 @@ public class AutoTest : MonoBehaviour
         if (name == "pausa") yield return ScenarioPause();
         if (name == "portas") yield return ScenarioDoors();
         if (name == "ia") yield return ScenarioAI();
+        if (name == "vida") yield return ScenarioHealth();
+        if (name == "parede") yield return ScenarioWall();
         if (name == "slime") yield return ScenarioSlime();
         if (name == "gargula")
         {
@@ -470,6 +472,146 @@ public class AutoTest : MonoBehaviour
             yield return null;
         }
         Log($"SLIME: quadros={frames} golpes={hits} (no avanco={hitLunge}) teleportes={jumps} reversoes={reversals} viradas={flips} (parado={flipsIdle}) alternancias de isMoving={toggles} | travou {stuck}x | avancos={EnemyMovement.TotalLunges} | empurroes simultaneos (max)={AgentPush.MaxConcurrent}");
+    }
+
+    // Vida real e barra do HUD depois de cada troca de cena (player com 4 de vida)
+    private IEnumerator ScenarioHealth()
+    {
+        ProgressData d = GameProgress.Data;
+        d.aliceStep = AliceStep.Done; d.lauraQuest = QuestState.Done; d.hasGolemCore = true; d.rocksPushedCave = d.rocksPushedWest = true;
+        GameProgress.Save();
+        yield return LoadScene(Loader.Scene.FirstFloor);
+        PlayerLife pl = Player.GetComponent<PlayerLife>();
+        pl.TakeDamage(6, Vector2.zero);
+        yield return Wait(1f);
+        Log($"inicio: vida real={pl.CurrentHealth}/{pl.MaxHealth}");
+        var order = new[] { Loader.Scene.SchoolInteriors, Loader.Scene.FirstFloor, Loader.Scene.EastCampus, Loader.Scene.Cave, Loader.Scene.SlimeCave,
+                            Loader.Scene.Cave, Loader.Scene.PinkForestConectionCave, Loader.Scene.PinkForest, Loader.Scene.WestCampus, Loader.Scene.UndergroundDungeon, Loader.Scene.FirstFloor, Loader.Scene.EastCampus };
+        int id0 = Player.GetInstanceID();
+        foreach (var sc in order)
+        {
+            ProgressionManager.SetPendingSpawn(1);
+            Loader.Load(sc);
+            float t = 0;
+            while (SceneManager.GetActiveScene().name != sc.ToString() && t < 30f) { t += Time.unscaledDeltaTime; yield return null; }
+            yield return Wait(1.2f);
+            pl = Player != null ? Player.GetComponent<PlayerLife>() : null;
+            HealthBar bar = null;
+            foreach (HealthBar b in FindObjectsOfType<HealthBar>()) bar = b;
+            int players = GameObject.FindGameObjectsWithTag("Player").Length;
+            Log($"{sc}: vida real={(pl != null ? pl.CurrentHealth : -1)} barra={(bar != null ? bar.slider.value + "/" + bar.slider.maxValue : "sem barra")} players={players} mesmoPlayer={(Player != null && Player.GetInstanceID() == id0)}");
+            if (pl != null && pl.CurrentHealth != 4) { Log("   (vida mudou: volto para 4)"); while (pl.CurrentHealth > 4) pl.TakeDamage(1, Vector2.zero); }
+        }
+    }
+
+    // Slimes encostados em parede/pedra levando golpe na direção dela
+    private IEnumerator ScenarioWall()
+    {
+        yield return LoadScene(Loader.Scene.EastCampus, 1);
+        Vector3 start = Player.transform.position;
+        var spots = new List<(Vector3 p, Vector2 dir)>();
+        Vector3[] verts = UnityEngine.AI.NavMesh.CalculateTriangulation().vertices;
+        System.Random rng = new System.Random(5);
+        for (int i = 0; i < 4000 && spots.Count < 10; i++)
+        {
+            Vector3 v = verts[rng.Next(verts.Length)] + new Vector3((float)rng.NextDouble() * 3 - 1.5f, (float)rng.NextDouble() * 3 - 1.5f, 0);
+            if (!UnityEngine.AI.NavMesh.SamplePosition(v, out UnityEngine.AI.NavMeshHit h, 0.4f, UnityEngine.AI.NavMesh.AllAreas)) continue;
+            Vector2 p = h.position;
+            if (Vector2.Distance(p, start) < 6f) continue;
+            for (int a = 0; a < 8; a++)
+            {
+                Vector2 dir = Quaternion.Euler(0, 0, a * 45) * Vector2.right;
+                RaycastHit2D hit = SolidRay(p, dir, 1.0f, null);
+                if (hit.collider == null || hit.distance < 0.35f) continue;
+                // ha chao andavel do outro lado?
+                bool other = UnityEngine.AI.NavMesh.SamplePosition(p + dir * (hit.distance + 1.6f), out _, 0.5f, UnityEngine.AI.NavMesh.AllAreas);
+                bool clearBehind = SolidRay(p + dir * (hit.distance + 1.0f), dir, 0.4f, null).collider == null;
+                if (!other || !clearBehind) continue;
+                bool far = true; foreach (var q in spots) if (Vector2.Distance(q.p, p) < 4f) far = false;
+                if (far) { spots.Add((new Vector3(p.x, p.y, 0), dir)); break; }
+            }
+        }
+        Log($"pontos junto a parede/pedra: {spots.Count}");
+        int crossed = 0, crossedEnd = 0, tested = 0; float worst = 0f;
+        foreach (var (p0, dir) in spots)
+        {
+            GameObject go = Instantiate(ProgressionAssets.Instance.slimePrefab, p0, Quaternion.identity);
+            SceneManager.MoveGameObjectToScene(go, SceneManager.GetActiveScene());
+            EnemyLife life = go.GetComponent<EnemyLife>();
+            yield return Wait(0.5f);
+            if (go == null) continue;
+            typeof(EnemyLife).GetField("currentHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(life, 500f);
+            UnityEngine.AI.NavMeshAgent ag = go.GetComponent<UnityEngine.AI.NavMeshAgent>();
+            if (!ag.isOnNavMesh) { Destroy(go); continue; }
+            Vector2 at = go.transform.position;
+            int frames = 0, framesIn = 0; Vector2 far = at; bool endIn = false;
+            life.TakeDamage(1, dir * 1.6f);
+            for (float t = 0; t < 1.4f; t += Time.deltaTime)
+            {
+                Vector2 pos = go.transform.position;
+                frames++;
+                bool wall = SolidBetween(at, pos, go);
+                if (wall) framesIn++;
+                if (Vector2.Distance(at, pos) > Vector2.Distance(at, far)) far = pos;
+                endIn = wall;
+                yield return null;
+            }
+            tested++;
+            if (framesIn > 0) { crossed++; worst = Mathf.Max(worst, framesIn); }
+            if (endIn) crossedEnd++;
+            if (framesIn > 0) Log($"   ponto {p0} dir {dir}: {framesIn} quadros do outro lado da parede; terminou do outro lado={endIn}; foi ate {Vector2.Distance(at, far):0.00}");
+            Destroy(go);
+            yield return null;
+        }
+        // Campo aberto: o limite novo nao pode encurtar o empurrao (esperado ~2,5)
+        {
+            var rng2 = new System.Random(11); int n = 0; float sum = 0f, min = 99f;
+            for (int i = 0; i < 3000 && n < 8; i++)
+            {
+                Vector3 v = verts[rng2.Next(verts.Length)] + new Vector3((float)rng2.NextDouble() * 4 - 2, (float)rng2.NextDouble() * 4 - 2, 0);
+                if (!UnityEngine.AI.NavMesh.SamplePosition(v, out UnityEngine.AI.NavMeshHit h, 0.4f, UnityEngine.AI.NavMesh.AllAreas)) continue;
+                Vector2 p = h.position; bool open = true;
+                for (int k = 0; k < 12 && open; k++)
+                {
+                    Vector2 dd = Quaternion.Euler(0, 0, k * 30) * Vector2.right;
+                    if (SolidRay(p, dd, 4f, null).collider != null) open = false;
+                    if (!UnityEngine.AI.NavMesh.SamplePosition(p + dd * 3.5f, out _, 0.3f, UnityEngine.AI.NavMesh.AllAreas)) open = false;
+                }
+                if (!open || Vector2.Distance(p, start) < 6f) continue;
+                GameObject go2 = Instantiate(ProgressionAssets.Instance.slimePrefab, new Vector3(p.x, p.y, 0), Quaternion.identity);
+                SceneManager.MoveGameObjectToScene(go2, SceneManager.GetActiveScene());
+                yield return Wait(0.4f);
+                EnemyLife l2 = go2.GetComponent<EnemyLife>();
+                typeof(EnemyLife).GetField("currentHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(l2, 500f);
+                Vector2 s0 = go2.transform.position; float far2 = 0f;
+                l2.TakeDamage(1, Vector2.right * 1.6f);
+                for (float t = 0; t < 0.6f; t += Time.deltaTime) { far2 = Mathf.Max(far2, Vector2.Distance(s0, go2.transform.position)); yield return null; }
+                sum += far2; min = Mathf.Min(min, far2); n++;
+                Destroy(go2); yield return null;
+            }
+            Log($"ABERTO: {n} slimes, empurrao medio {(n > 0 ? sum / n : 0):0.00}, menor {min:0.00}");
+        }
+        Log($"PAREDE: {tested} testes, atravessou em {crossed}, terminou atravessado em {crossedEnd}, pior {worst} quadros");
+    }
+
+    private static RaycastHit2D SolidRay(Vector2 from, Vector2 dir, float dist, GameObject ignore)
+    {
+        foreach (RaycastHit2D h in Physics2D.RaycastAll(from, dir, dist))
+        {
+            if (h.collider == null || h.collider.isTrigger || h.collider.CompareTag("Player") || h.collider.GetComponentInParent<EnemyLife>() != null) continue;
+            return h;
+        }
+        return default;
+    }
+
+    private static bool SolidBetween(Vector2 a, Vector2 b, GameObject ignore)
+    {
+        foreach (RaycastHit2D h in Physics2D.LinecastAll(a, b))
+        {
+            if (h.collider == null || h.collider.isTrigger || h.collider.CompareTag("Player") || h.collider.GetComponentInParent<EnemyLife>() != null) continue;
+            return true;
+        }
+        return false;
     }
 
     private IEnumerator ScenarioAI()

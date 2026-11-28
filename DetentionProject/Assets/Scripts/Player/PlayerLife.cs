@@ -48,6 +48,15 @@ public class PlayerLife : MonoBehaviour, IDamageable
     }
 
 
+    /// <summary>
+    /// Avisa o HUD da cena atual. Cada cena tem a sua barra de vida, que começa cheia: sem isto
+    /// parecia que a vida era curada ao trocar de ambiente (a vida real não mudava).
+    /// </summary>
+    public void BroadcastHealth()
+    {
+        if (onPlayerHealthChanged != null) onPlayerHealthChanged.Raise(this, currentHealth);
+    }
+
     public int MaxHealth => maxHealth;
     public int CurrentHealth => currentHealth;
     public bool IsDead => isDead;

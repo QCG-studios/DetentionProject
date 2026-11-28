@@ -177,6 +177,10 @@ public class ProgressionManager : MonoBehaviour
                 PlayerItems.RefillCoffee();
                 PlayerOrbs.Refill();
             }
+
+            // A barra da cena nova começa cheia: mostra a vida de verdade
+            PlayerLife current = player.GetComponent<PlayerLife>();
+            if (current != null) current.BroadcastHealth();
         }
         reviving = false;
         toCheckpoint = false;

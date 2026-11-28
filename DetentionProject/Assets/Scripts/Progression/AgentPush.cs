@@ -55,18 +55,68 @@ public static class AgentPush
     {
         if (agent.isActiveAndEnabled)
         {
-            // Neste 2D o Warp desconta o baseOffset em Y (Warp(P) deixa a simulacao em P - 0,8): mede o
-            // erro e corrige, senao o agent puxava o corpo para baixo no quadro seguinte.
+            // Neste 2D o Warp desconta o baseOffset em Y (Warp(P) deixa a simulação em P - 0,8): já entra
+            // compensado. (Um Warp sem compensar procurava a malha 0,8 abaixo e, perto de uma parede,
+            // podia cair do outro lado dela.) Se sobrar erro, corrige uma vez.
             Vector3 want = bodyPosition - offset;
-            agent.Warp(want);
+            float lift = agent.baseOffset * Mathf.Abs(agent.transform.lossyScale.y);
+            agent.Warp(want + new Vector3(0f, lift, 0f));
             Vector3 error = agent.nextPosition - want;
             error.z = 0f;
-            if (error.sqrMagnitude > 0.0001f) agent.Warp(want - error);
+            if (error.sqrMagnitude > 0.0004f && error.magnitude < 0.3f)
+                agent.Warp(want + new Vector3(0f, lift, 0f) - error);
             agent.velocity = Vector3.zero;
             if (agent.isOnNavMesh) agent.ResetPath();
         }
         agent.updatePosition = true;
         agent.transform.position = bodyPosition;
+    }
+
+    /// <summary>
+    /// Até onde dá para empurrar: borda do NavMesh e colisores sólidos do cenário (paredes, penhascos,
+    /// árvores, pedras). Antes a checagem da malha recebia um ponto 0,8 fora dela e não parava em nada,
+    /// e pedras/árvores do cenário não fazem parte da malha: o corpo era jogado do outro lado.
+    /// </summary>
+    private static Vector2 LimitPush(NavMeshAgent agent, Vector3 feet, Vector2 delta)
+    {
+        float distance = delta.magnitude;
+        if (distance < 0.001f) return delta;
+        Vector2 dir = delta / distance;
+
+        // 1) Malha: parte do ponto mais próximo NA malha
+        if (NavMesh.SamplePosition(feet, out NavMeshHit onMesh, 1f, NavMesh.AllAreas))
+        {
+            Vector3 goal = onMesh.position + new Vector3(delta.x, delta.y, 0f);
+            if (NavMesh.Raycast(onMesh.position, goal, out NavMeshHit edge, NavMesh.AllAreas))
+                distance = Mathf.Min(distance, Vector2.Distance(onMesh.position, edge.position));
+        }
+
+        // 2) Física: colisor sólido do corpo, um pouco menor para não "grudar" na parede em que encosta
+        Vector2 center = agent.transform.position;
+        float radius = 0.28f;
+        foreach (Collider2D c in agent.GetComponents<Collider2D>())
+            if (c.enabled && !c.isTrigger)
+            {
+                center = c.bounds.center;
+                radius = Mathf.Max(0.12f, Mathf.Min(c.bounds.extents.x, c.bounds.extents.y) * 0.8f);
+                break;
+            }
+        foreach (RaycastHit2D hit in Physics2D.CircleCastAll(center, radius, dir, distance))
+        {
+            Collider2D c = hit.collider;
+            if (c == null || c.isTrigger || c.CompareTag("Player")) continue;
+            if (c.GetComponentInParent<EnemyLife>() != null || c.GetComponentInParent<NavMeshAgent>() != null) continue;
+            if (hit.distance <= 0.0001f)
+            {
+                // Já encostado: só trava se a parede está na direção do empurrão
+                Vector2 toWall = c.ClosestPoint(center) - center;
+                if (toWall.sqrMagnitude < 0.0001f || Vector2.Dot(toWall, dir) <= 0f) continue;
+                distance = 0f;
+                break;
+            }
+            distance = Mathf.Min(distance, Mathf.Max(0f, hit.distance - 0.04f));
+        }
+        return dir * distance;
     }
 
     public static IEnumerator Push(NavMeshAgent agent, Vector2 delta, float duration, float stun = 0f)
@@ -82,9 +132,8 @@ public static class AgentPush
         MaxConcurrent = Mathf.Max(MaxConcurrent, agent.updatePosition ? 1 : 2);
 
         Vector3 feetFrom = body.position - offset;
-        Vector3 feetTo = feetFrom + new Vector3(delta.x, delta.y, 0f);
-        if (NavMesh.Raycast(feetFrom, feetTo, out NavMeshHit hit, NavMesh.AllAreas))
-            feetTo = new Vector3(hit.position.x, hit.position.y, feetFrom.z); // para na parede
+        Vector2 push = LimitPush(agent, feetFrom, delta); // para na borda da malha, parede, árvore ou pedra
+        Vector3 feetTo = feetFrom + new Vector3(push.x, push.y, 0f);
 
         s.until = Time.time + duration + stun + 0.2f;
         agent.isStopped = true;
