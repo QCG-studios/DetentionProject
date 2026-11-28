@@ -10,6 +10,8 @@ public class RandomSpawner : MonoBehaviour
 
     private List<Vector2> spawnedPositions = new List<Vector2>(); 
 
+    public List<GameObject> Prefabs => prefabsToSpawn;
+
     private void OnEnable()
     {
         SpawnObjects();

@@ -105,6 +105,7 @@ public class ProgressionManager : MonoBehaviour
             return;
         }
 
+        GameUI.Instance.CancelDialogue();
         RemoveDuplicates(scene, "SoundManager");
         GameObject player = RemoveDuplicates(scene, "Player");
 
@@ -115,12 +116,16 @@ public class ProgressionManager : MonoBehaviour
             if (player.scene == scene && player.transform.parent == null)
                 DontDestroyOnLoad(player);
 
+            if (player.GetComponent<PlayerItems>() == null)
+                player.AddComponent<PlayerItems>();
+
             PlacePlayer(player, scene);
 
             if (reviving)
             {
                 PlayerLife life = player.GetComponent<PlayerLife>();
                 if (life != null) life.Revive();
+                PlayerItems.RefillCoffee();
             }
         }
         reviving = false;

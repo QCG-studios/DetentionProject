@@ -8,27 +8,54 @@ public enum BossId
     Director
 }
 
+/// <summary>Estado de uma quest: 0 = não iniciada, 1 = em andamento, 2 = pronta para entregar, 3 = concluída.</summary>
+public static class QuestState
+{
+    public const int NotStarted = 0;
+    public const int Active = 1;
+    public const int ReadyToTurnIn = 2;
+    public const int Done = 3;
+}
+
 [System.Serializable]
 public class ProgressData
 {
+    // Chefes
     public bool queenBeeDefeated;
     public bool golemDefeated;
     public bool directorDefeated;
 
-    // Itens obtidos ao derrotar os chefes (ver documento do TCC, 3.2.4)
-    public bool hasHoneyCrown;
-    public bool hasGolemCore;
-    public bool hasDragonSkull;
+    // Itens (TCC 3.2.4)
+    public bool hasHoneyCrown;   // Coroa de Favos: cura ao derrotar inimigos
+    public bool hasGolemCore;    // Núcleo do Golem: empurra as pedras que bloqueiam a Floresta Rosa
+    public bool hasDragonSkull;  // Crânio de Dragão: troféu final
+    public bool hasCoffee;       // Caneca de Café: cura (cargas recuperadas na escola / ao morrer)
+    public int coffeeCharges;
+    public bool hasPudim;        // Prato de Pudim: +velocidade
+    public bool hasCandyBag;     // Saco de Balas da Laura (item de quest)
+
+    // Quests
+    public int aliceQuest;
+    public int aliceKills;
+    public int lauraQuest;
+    public int lauraSlimeKills;
+    public int ronaldaQuest;
+    public int ronaldaSlimeKills;
 
     public bool gameFinished;
 }
 
 /// <summary>
-/// Guarda o progresso da história (chefes derrotados, itens-chave) em um arquivo
+/// Guarda o progresso da história (quests, chefes e itens) em um arquivo
 /// separado do PlayerData, para não interferir no save existente.
 /// </summary>
 public static class GameProgress
 {
+    public const int AliceKillsNeeded = 3;
+    public const int LauraSlimesNeeded = 8;
+    public const int RonaldaSlimesNeeded = 15;
+    public const int CoffeeMaxCharges = 3;
+
     private const string FileName = "progressData.json";
     private static ProgressData data;
 
@@ -131,27 +158,53 @@ public static class GameProgress
     {
         switch (boss)
         {
-            case BossId.QueenBee: return "Coroa de Favos";
-            case BossId.Golem: return "Núcleo do Golem";
+            case BossId.QueenBee: return "Coroa de Favos (cura ao derrotar inimigos)";
+            case BossId.Golem: return "Núcleo do Golem (empurra pedras)";
             case BossId.Director: return "Crânio de Dragão";
         }
         return "";
     }
 
-    /// <summary>Texto do objetivo atual, mostrado no HUD (TCC 3.4.18).</summary>
+    /// <summary>Texto do objetivo principal, mostrado no HUD (TCC 3.4.18).</summary>
     public static string CurrentObjective()
     {
         ProgressData d = Data;
-        if (d.directorDefeated)
-            return "A escola está salva! Obrigado por jogar.";
 
-        if (!d.queenBeeDefeated && !d.golemDefeated)
-            return "Derrote a Abelha Rainha (Floresta Rosa, oeste) e o Golem (Caverna, leste)";
-        if (!d.queenBeeDefeated)
-            return "Derrote a Abelha Rainha na Floresta Rosa (oeste do campus)";
+        if (d.aliceQuest == QuestState.NotStarted)
+            return "Fale com a Alice no corredor da escola";
+        if (d.aliceQuest != QuestState.Done)
+            return d.aliceKills >= AliceKillsNeeded
+                ? "Volte e fale com a Alice"
+                : $"Derrote as criaturas do corredor ({d.aliceKills}/{AliceKillsNeeded})";
+
+        if (d.lauraQuest == QuestState.NotStarted)
+            return "Vá ao Campus Leste e fale com a Laura";
+        if (d.lauraQuest == QuestState.Active)
+            return $"Procure o saco de balas da Laura na Caverna dos Slimes ({d.lauraSlimeKills}/{LauraSlimesNeeded} slimes)";
+        if (d.lauraQuest == QuestState.ReadyToTurnIn)
+            return "Leve o saco de balas de volta para a Laura (Campus Leste)";
+
         if (!d.golemDefeated)
-            return "Derrote o Golem Guardião na Caverna (leste do campus)";
+            return "Derrote o Golem Guardião no fundo da Caverna (leste)";
+        if (!d.queenBeeDefeated)
+            return "Com o Núcleo do Golem, empurre as pedras e derrote a Abelha Rainha na Floresta Rosa (oeste)";
+        if (!d.directorDefeated)
+            return "Desça ao subsolo pela escada dos interiores da escola e enfrente o Diretor";
 
-        return "Desça ao subsolo pela escada dos interiores da escola e enfrente o Diretor";
+        return "A escola está salva! Obrigado por jogar.";
+    }
+
+    /// <summary>Linha extra com quests opcionais e itens.</summary>
+    public static string SideInfo()
+    {
+        ProgressData d = Data;
+        string s = "";
+        if (d.ronaldaQuest == QuestState.Active)
+            s += $"Extra: gosmas para a Ronalda ({d.ronaldaSlimeKills}/{RonaldaSlimesNeeded})\n";
+        else if (d.ronaldaQuest == QuestState.ReadyToTurnIn)
+            s += "Extra: entregue as gosmas para a Ronalda\n";
+        if (d.hasCoffee)
+            s += $"Café: {d.coffeeCharges}/{CoffeeMaxCharges}  [F]";
+        return s.TrimEnd('\n');
     }
 }

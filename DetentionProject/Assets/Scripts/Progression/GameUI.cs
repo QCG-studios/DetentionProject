@@ -1,6 +1,8 @@
 using System.Collections;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 /// <summary>
@@ -29,6 +31,15 @@ public class GameUI : MonoBehaviour
     private TMP_FontAsset font;
     private GameObject objectiveRoot;
     private TextMeshProUGUI objectiveText;
+    private TextMeshProUGUI sideText;
+    private GameObject dialogueRoot;
+    private TextMeshProUGUI dialogueName;
+    private TextMeshProUGUI dialogueText;
+    private List<string> dialogueLines;
+    private int dialogueIndex;
+    private int dialogueOpenedFrame;
+    private System.Action dialogueFinished;
+    private PlayerInputReader dialoguePlayerInput;
     private CanvasGroup toastGroup;
     private TextMeshProUGUI toastText;
     private GameObject bossRoot;
@@ -52,12 +63,27 @@ public class GameUI : MonoBehaviour
         scaler.matchWidthOrHeight = 0.5f;
 
         // Objetivo (canto superior direito)
-        objectiveRoot = Panel("Objective", transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-30, -30), new Vector2(560, 110), new Color(0, 0, 0, 0.55f));
+        objectiveRoot = Panel("Objective", transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-30, -30), new Vector2(600, 190), new Color(0, 0, 0, 0.55f));
         TextMeshProUGUI title = Label("Title", objectiveRoot.transform, "OBJETIVO", 26, TextAlignmentOptions.TopLeft);
         Stretch(title.rectTransform, new Vector2(18, 10), new Vector2(-18, -8));
         title.color = new Color(1f, 0.85f, 0.35f);
         objectiveText = Label("Text", objectiveRoot.transform, "", 24, TextAlignmentOptions.TopLeft);
-        Stretch(objectiveText.rectTransform, new Vector2(18, 10), new Vector2(-18, -42));
+        Stretch(objectiveText.rectTransform, new Vector2(18, 60), new Vector2(-18, -42));
+        sideText = Label("Side", objectiveRoot.transform, "", 21, TextAlignmentOptions.BottomLeft);
+        sideText.color = new Color(0.75f, 0.9f, 1f);
+        Stretch(sideText.rectTransform, new Vector2(18, 10), new Vector2(-18, -130));
+
+        // Caixa de diálogo das quests (parte de baixo da tela)
+        dialogueRoot = Panel("Dialogue", transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 40), new Vector2(1400, 230), new Color(0.05f, 0.04f, 0.08f, 0.92f));
+        dialogueName = Label("Name", dialogueRoot.transform, "", 32, TextAlignmentOptions.TopLeft);
+        dialogueName.color = new Color(1f, 0.85f, 0.35f);
+        Stretch(dialogueName.rectTransform, new Vector2(30, 20), new Vector2(-30, -16));
+        dialogueText = Label("Text", dialogueRoot.transform, "", 30, TextAlignmentOptions.TopLeft);
+        Stretch(dialogueText.rectTransform, new Vector2(30, 40), new Vector2(-30, -62));
+        TextMeshProUGUI hint = Label("Hint", dialogueRoot.transform, "[E / Espaço]  continuar", 20, TextAlignmentOptions.BottomRight);
+        hint.color = new Color(1, 1, 1, 0.6f);
+        Stretch(hint.rectTransform, new Vector2(30, 12), new Vector2(-30, -12));
+        dialogueRoot.SetActive(false);
 
         // Mensagem rápida (centro inferior)
         GameObject toast = Panel("Toast", transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 220), new Vector2(1100, 110), new Color(0, 0, 0, 0.7f));
@@ -143,7 +169,73 @@ public class GameUI : MonoBehaviour
     public void RefreshObjective()
     {
         objectiveText.text = GameProgress.CurrentObjective();
+        sideText.text = GameProgress.SideInfo();
     }
+
+    #region dialogue
+    public bool IsDialogueOpen => dialogueRoot != null && dialogueRoot.activeSelf;
+
+    /// <summary>Mostra falas em sequência; o player fica parado até o fim.</summary>
+    public void ShowDialogue(string speaker, List<string> lines, System.Action onFinished = null)
+    {
+        if (lines == null || lines.Count == 0) { onFinished?.Invoke(); return; }
+
+        dialogueLines = lines;
+        dialogueIndex = 0;
+        dialogueFinished = onFinished;
+        dialogueOpenedFrame = Time.frameCount;
+        dialogueName.text = speaker;
+        dialogueText.text = lines[0];
+        dialogueRoot.SetActive(true);
+
+        GameObject player = GameObject.FindGameObjectWithTag("Player");
+        PlayerLife life = player != null ? player.GetComponent<PlayerLife>() : null;
+        dialoguePlayerInput = life != null ? life.input : null;
+        if (dialoguePlayerInput != null) dialoguePlayerInput.DisablePlayerAction();
+    }
+
+    private void Update()
+    {
+        if (!IsDialogueOpen || Time.frameCount == dialogueOpenedFrame) return;
+        if (!AdvancePressed()) return;
+
+        dialogueIndex++;
+        if (dialogueIndex < dialogueLines.Count)
+        {
+            dialogueText.text = dialogueLines[dialogueIndex];
+            return;
+        }
+
+        CloseDialogue();
+        System.Action done = dialogueFinished;
+        dialogueFinished = null;
+        done?.Invoke();
+    }
+
+    public void CancelDialogue()
+    {
+        if (IsDialogueOpen) CloseDialogue();
+        dialogueFinished = null;
+    }
+
+    private void CloseDialogue()
+    {
+        dialogueRoot.SetActive(false);
+        if (dialoguePlayerInput != null) dialoguePlayerInput.EnablePlayerAction();
+        dialoguePlayerInput = null;
+    }
+
+    private static bool AdvancePressed()
+    {
+        Keyboard k = Keyboard.current;
+        if (k != null && (k.eKey.wasPressedThisFrame || k.spaceKey.wasPressedThisFrame || k.enterKey.wasPressedThisFrame))
+            return true;
+        Mouse m = Mouse.current;
+        if (m != null && m.leftButton.wasPressedThisFrame) return true;
+        Gamepad g = Gamepad.current;
+        return g != null && (g.buttonSouth.wasPressedThisFrame || g.buttonWest.wasPressedThisFrame);
+    }
+    #endregion
 
     public void ShowMessage(string message, float duration = 3.5f)
     {
@@ -190,6 +282,8 @@ public class GameUI : MonoBehaviour
 
     public void HideAll()
     {
+        if (IsDialogueOpen) CloseDialogue();
+        dialogueFinished = null;
         HideBossBar();
         SetObjectiveVisible(false);
         if (toastRoutine != null) StopCoroutine(toastRoutine);

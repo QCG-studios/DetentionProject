@@ -26,6 +26,10 @@ public class BossLife : EnemyLife
     [SerializeField] private float fadeOutDuration = 1.2f;
 
     private bool dead;
+    private BossController controller;
+
+    public bool IsDead => dead;
+    public float HealthFraction => maxHealth > 0 ? currentHealth / maxHealth : 0f;
 
     protected override void Awake()
     {
@@ -50,7 +54,18 @@ public class BossLife : EnemyLife
 
     private void Start()
     {
-        if (!dead) GameUI.Instance.ShowBossBar(GameProgress.BossDisplayName(bossId));
+        controller = GetComponent<BossController>();
+    }
+
+    /// <summary>Ajusta o colisor criado automaticamente ao sprite atual (ex.: Diretor virando dragão).</summary>
+    public void RefitColliderToSprite()
+    {
+        BoxCollider2D box = GetComponent<BoxCollider2D>();
+        SpriteRenderer sr = GetComponent<SpriteRenderer>();
+        if (box == null || sr == null || sr.sprite == null) return;
+        Bounds b = sr.sprite.bounds;
+        box.offset = b.center;
+        box.size = b.size * autoColliderScale;
     }
 
     private void EnsurePhysics()
@@ -82,6 +97,8 @@ public class BossLife : EnemyLife
     public override void TakeDamage(int amount, Vector2 knockbackDirection)
     {
         if (dead) return;
+        // Antes da luta começar (player longe) ou durante a troca de fase, o chefe não toma dano.
+        if (controller != null && (!controller.FightStarted || controller.IsInvulnerable)) return;
         base.TakeDamage(amount, Vector2.zero); // chefes não sofrem knockback
         GameUI.Instance.SetBossHealth(currentHealth / maxHealth);
     }
@@ -93,10 +110,10 @@ public class BossLife : EnemyLife
 
         GameProgress.SetBossDefeated(bossId);
         GameUI.Instance.HideBossBar();
+        if (controller != null) controller.OnBossDied();
         StopArenaAttacks();
 
         if (_collider != null) _collider.enabled = false;
-        if (_animator != null && HasParameter(_animator, "Death")) _animator.SetTrigger("Death");
 
         GameUI.Instance.ShowMessage(
             $"{GameProgress.BossDisplayName(bossId)} foi derrotado!\nVocê obteve: {GameProgress.BossRewardName(bossId)}", 4f);
@@ -146,13 +163,4 @@ public class BossLife : EnemyLife
         }
     }
 
-    private static bool HasParameter(Animator animator, string name)
-    {
-        if (animator.runtimeAnimatorController == null) return false;
-        foreach (AnimatorControllerParameter p in animator.parameters)
-        {
-            if (p.name == name) return true;
-        }
-        return false;
-    }
 }

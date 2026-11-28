@@ -12,13 +12,35 @@ public class EnemyBullet : MonoBehaviour
     [SerializeField] private float maxDistance;
     [SerializeField] private List<string> tags;
 
+    private bool hasLaunchDirection;
+    private Vector2 launchDirection;
+
+    /// <summary>
+    /// Define a direção do projétil (usado pelos padrões de ataque dos chefes).
+    /// Deve ser chamado logo depois do Instantiate, antes do Start.
+    /// </summary>
+    public void Launch(Vector2 direction, float newSpeed = -1f)
+    {
+        hasLaunchDirection = true;
+        launchDirection = direction.normalized;
+        if (newSpeed > 0) speed = newSpeed;
+    }
+
     void Start()
     {
         startPosition = transform.position;
         rigidBody = GetComponent<Rigidbody2D>();
         player = GameObject.FindGameObjectWithTag("Player");
 
-        Vector3 direction = player.transform.position - transform.position;
+        if (!hasLaunchDirection && player == null)
+        {
+            Destroy(gameObject);
+            return;
+        }
+
+        Vector3 direction = hasLaunchDirection
+            ? (Vector3)launchDirection
+            : player.transform.position - transform.position;
         rigidBody.velocity = new Vector2(direction.x, direction.y).normalized * speed;
         
         float rot = Mathf.Atan2(-direction.y, -direction.x) * Mathf.Rad2Deg;

@@ -15,6 +15,9 @@ public class PlayerInputReader : InputReader
     public event UnityAction RunEvent;
     public event UnityAction RunCancelledEvent;
     public event UnityAction UltimateEvent;
+    public event UnityAction UseItemEvent;
+
+    private InputAction _useItemAction;
 
     private InputAction _ultimateAction;
     private InputAction _movementAction;
@@ -87,6 +90,23 @@ public class PlayerInputReader : InputReader
 
         _attackAction.Enable();
         #endregion
+
+        #region use item
+        _useItemAction = _inputasset.FindAction("UseItem1");
+        if (_useItemAction != null)
+        {
+            _useItemAction.started += OnUseItem;
+            _useItemAction.Enable();
+        }
+        #endregion
+    }
+
+    private void OnUseItem(InputAction.CallbackContext context)
+    {
+        if (UseItemEvent != null && context.started)
+        {
+            UseItemEvent.Invoke();
+        }
     }
 
     protected override void OnDisable()
@@ -142,6 +162,12 @@ public class PlayerInputReader : InputReader
 
         _attackAction.Disable();
         #endregion
+
+        if (_useItemAction != null)
+        {
+            _useItemAction.started -= OnUseItem;
+            _useItemAction.Disable();
+        }
     }
 
     private void OnMovement(InputAction.CallbackContext context)

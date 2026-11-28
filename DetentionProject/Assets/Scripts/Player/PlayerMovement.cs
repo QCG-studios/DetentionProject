@@ -15,6 +15,9 @@ public class PlayerMovement : MonoBehaviour
     [Header("Movement")]
     [SerializeField] private float _playerSpd = 5;
     [SerializeField] private float _playerRunSpd = 10;
+
+    /// <summary>Multiplicador de velocidade (o Pudim aumenta permanentemente).</summary>
+    [HideInInspector] public float speedMultiplier = 1f;
     private Vector2 _playerDir;
     private Vector2 _lastDir = new Vector2(1,0);
 
@@ -103,7 +106,7 @@ public class PlayerMovement : MonoBehaviour
 
         if (!_isDodging)
         {
-            _playerRigidBody.MovePosition(_playerRigidBody.position + _playerDir * _playerSpd * Time.fixedDeltaTime);
+            _playerRigidBody.MovePosition(_playerRigidBody.position + _playerDir * _playerSpd * speedMultiplier * Time.fixedDeltaTime);
             _playerAnimator.SetFloat(_horizontal, _playerDir.x);
             _playerAnimator.SetFloat(_vertical, _playerDir.y);     
         }

@@ -47,6 +47,19 @@ public class PlayerLife : MonoBehaviour, IDamageable
     }
 
 
+    public int MaxHealth => maxHealth;
+    public int CurrentHealth => currentHealth;
+    public bool IsDead => isDead;
+
+    /// <summary>Recupera vida (café, coroa de favos). Retorna false se não curou nada.</summary>
+    public bool Heal(int amount)
+    {
+        if (isDead || currentHealth >= maxHealth) return false;
+        currentHealth = Mathf.Min(maxHealth, currentHealth + amount);
+        onPlayerHealthChanged.Raise(this, currentHealth);
+        return true;
+    }
+
     public void TakeDamage(int damage, Vector2 knockbackDirection)
     {
         if (isDead) return; 

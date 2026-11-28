@@ -5,32 +5,69 @@ using UnityEngine.SceneManagement;
 /// Regras de progressão por cena. Se o componente já estiver configurado na cena
 /// (pelo Inspector), ele é respeitado; caso contrário é adicionado aqui com valores padrão.
 /// Assim a progressão funciona sem precisar editar as cenas na Unity.
+///
+/// Ordem da história:
+///  1. Escola: Alice pede para derrotar as criaturas do corredor  -> libera os campi
+///  2. Campus Leste: Laura perdeu o saco de balas (Caverna dos Slimes) -> Café; libera o Golem
+///  3. Caverna: Golem Guardião -> Núcleo do Golem; empurra as pedras da Floresta Rosa
+///  4. Floresta Rosa: Abelha Rainha -> Coroa de Favos
+///  5. Rainha + Golem derrotados -> escada do subsolo; Diretor -> final
+///  Opcional: Ronalda (Campus Leste), 15 gosmas na Caverna dos Slimes -> Pudim
 /// </summary>
 public static class SceneRules
 {
+    private const string RocksMessage =
+        "Pedras enormes bloqueiam o caminho.\nSó alguém com uma força sobre-humana conseguiria empurrá-las...";
+
     public static void Apply(Scene scene)
     {
         switch (scene.name)
         {
-            case nameof(Loader.Scene.QueenBeeBattle):
-                SetupBoss(scene, "QueenBee", BossId.QueenBee, 40, false);
-                break;
-
-            case nameof(Loader.Scene.GolemBattle):
-                SetupBoss(scene, "Golem", BossId.Golem, 50, false);
-                break;
-
-            case nameof(Loader.Scene.DirectorBattle):
-                SetupBoss(scene, "Director", BossId.Director, 70, true);
+            case nameof(Loader.Scene.FirstFloor):
+                AddQuestGiver(scene, "Alice", QuestNpc.Alice);
+                LockTransitions(scene, "A Alice pediu sua ajuda no corredor.\nFale com ela antes de sair da escola.",
+                    new[] { Loader.Scene.EastCampus, Loader.Scene.WestCampus }, ProgressRequirement.AliceQuestDone);
+                PlayerItems.RefillCoffee();
                 break;
 
             case nameof(Loader.Scene.SchoolInteriors):
                 LockStairsToDungeon(scene);
+                PlayerItems.RefillCoffee();
+                break;
+
+            case nameof(Loader.Scene.EastCampus):
+                GameObject laura = AddQuestGiver(scene, "Laura", QuestNpc.Laura);
+                SpawnRonalda(scene, laura);
+                break;
+
+            case nameof(Loader.Scene.Cave):
+                LockTransitions(scene, "Algo enorme ronca lá dentro...\nMelhor não ir sem algo para se curar. A Laura, no Campus Leste, precisava de ajuda.",
+                    new[] { Loader.Scene.GolemBattle }, ProgressRequirement.LauraQuestDone);
+                LockTransitions(scene, RocksMessage,
+                    new[] { Loader.Scene.PinkForestConectionCave }, ProgressRequirement.GolemCore);
+                break;
+
+            case nameof(Loader.Scene.WestCampus):
+                LockTransitions(scene, RocksMessage,
+                    new[] { Loader.Scene.PinkForest }, ProgressRequirement.GolemCore);
+                break;
+
+            case nameof(Loader.Scene.QueenBeeBattle):
+                SetupBoss(scene, "QueenBee", BossId.QueenBee, 40, false, 14f, 7f, 4);
+                break;
+
+            case nameof(Loader.Scene.GolemBattle):
+                SetupBoss(scene, "Golem", BossId.Golem, 50, false, 13f, 5f, 0);
+                break;
+
+            case nameof(Loader.Scene.DirectorBattle):
+                SetupBoss(scene, "Director", BossId.Director, 70, true, 13f, 6f, 4);
                 break;
         }
     }
 
-    private static void SetupBoss(Scene scene, string objectName, BossId id, int health, bool endsGame)
+    private static void SetupBoss(Scene scene, string objectName, BossId id, int health, bool endsGame,
+                                  float aggro, float moveRadius, int maxMinions)
     {
         GameObject boss = FindInScene(scene, objectName);
         if (boss == null)
@@ -39,12 +76,68 @@ public static class SceneRules
             return;
         }
 
-        if (boss.GetComponent<BossLife>() != null) return;
+        if (boss.GetComponent<BossLife>() == null)
+        {
+            // Antes de AddComponent para que o Awake do BossLife já leia os valores.
+            BossLife.PendingConfig = new BossLife.Config { id = id, health = health, endsGame = endsGame };
+            boss.AddComponent<BossLife>();
+            BossLife.PendingConfig = null;
+        }
 
-        // Antes de AddComponent para que o Awake do BossLife já leia os valores.
-        BossLife.PendingConfig = new BossLife.Config { id = id, health = health, endsGame = endsGame };
-        boss.AddComponent<BossLife>();
-        BossLife.PendingConfig = null;
+        if (boss.GetComponent<BossController>() == null)
+        {
+            BossController controller = boss.AddComponent<BossController>();
+            controller.Configure(id, aggro, moveRadius, maxMinions);
+        }
+    }
+
+    private static GameObject AddQuestGiver(Scene scene, string npcNameContains, QuestNpc npc)
+    {
+        foreach (NPCInteraction interaction in Object.FindObjectsOfType<NPCInteraction>())
+        {
+            if (interaction.gameObject.scene != scene) continue;
+            Transform npcRoot = FindAncestorNamed(interaction.transform, npcNameContains);
+            if (npcRoot == null) continue;
+
+            QuestGiver giver = interaction.GetComponent<QuestGiver>();
+            if (giver == null) giver = interaction.gameObject.AddComponent<QuestGiver>();
+            giver.npc = npc;
+            return npcRoot.gameObject;
+        }
+        Debug.LogWarning($"NPC '{npcNameContains}' não encontrado em {scene.name}");
+        return null;
+    }
+
+    private static void SpawnRonalda(Scene scene, GameObject laura)
+    {
+        ProgressionAssets assets = ProgressionAssets.Instance;
+        if (laura == null || assets == null || assets.ronaldaPrefab == null) return;
+        if (FindInScene(scene, "Ronalda") != null) return;
+
+        Vector3 pos = laura.transform.position + (Vector3)assets.ronaldaOffsetFromLaura;
+        GameObject ronalda = Object.Instantiate(assets.ronaldaPrefab, pos, Quaternion.identity);
+        ronalda.name = "Ronalda";
+        SceneManager.MoveGameObjectToScene(ronalda, scene);
+
+        NPCInteraction interaction = ronalda.GetComponentInChildren<NPCInteraction>();
+        if (interaction != null)
+            interaction.gameObject.AddComponent<QuestGiver>().npc = QuestNpc.Ronalda;
+    }
+
+    private static void LockTransitions(Scene scene, string message, Loader.Scene[] destinations, params ProgressRequirement[] reqs)
+    {
+        foreach (MapTransition t in Object.FindObjectsOfType<MapTransition>())
+        {
+            if (t.gameObject.scene != scene) continue;
+            if (System.Array.IndexOf(destinations, t.Destination) < 0) continue;
+            ProgressLock.Add(t.gameObject, message, reqs);
+        }
+        foreach (Door d in Object.FindObjectsOfType<Door>())
+        {
+            if (d.gameObject.scene != scene) continue;
+            if (System.Array.IndexOf(destinations, d.Destination) < 0) continue;
+            ProgressLock.Add(d.gameObject, message, reqs);
+        }
     }
 
     private static void LockStairsToDungeon(Scene scene)
@@ -53,12 +146,18 @@ public static class SceneRules
         {
             if (stair.gameObject.scene != scene) continue;
             if (stair.Destination != Loader.Scene.UndergroundDungeon) continue;
-            if (stair.GetComponent<ProgressLock>() != null) continue;
 
-            ProgressLock l = stair.gameObject.AddComponent<ProgressLock>();
-            l.requiredBosses = new[] { BossId.QueenBee, BossId.Golem };
-            l.lockedMessage = "Uma energia estranha bloqueia a escada para o subsolo...\nDerrote a Abelha Rainha e o Golem primeiro.";
+            ProgressLock.Add(stair.gameObject,
+                "Uma energia estranha bloqueia a escada para o subsolo...\nDerrote a Abelha Rainha e o Golem primeiro.",
+                ProgressRequirement.CampusBossesDefeated);
         }
+    }
+
+    private static Transform FindAncestorNamed(Transform t, string nameContains)
+    {
+        for (; t != null; t = t.parent)
+            if (t.name.Contains(nameContains)) return t;
+        return null;
     }
 
     public static GameObject FindInScene(Scene scene, string name)

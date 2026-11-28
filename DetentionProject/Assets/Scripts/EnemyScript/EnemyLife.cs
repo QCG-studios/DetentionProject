@@ -24,6 +24,9 @@ public class EnemyLife : MonoBehaviour, IDamageable
     [SerializeField] private float knockbackDuration = 0.2f;
 
 
+    /// <summary>Disparado quando qualquer inimigo comum morre (usado pelas quests).</summary>
+    public static event System.Action<EnemyLife> OnEnemyKilled;
+
     protected bool canTakeDamage = true;
     protected bool isFlashing = false;
 
@@ -104,6 +107,7 @@ public class EnemyLife : MonoBehaviour, IDamageable
 
     protected virtual void Die()
     {
+        OnEnemyKilled?.Invoke(this);
         StartCoroutine(DestroyAfterSeconds(0.6f));
         _animator.SetTrigger("Death");
     }

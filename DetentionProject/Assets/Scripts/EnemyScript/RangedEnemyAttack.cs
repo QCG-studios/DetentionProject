@@ -8,6 +8,9 @@ public class RangedEnemyAttack : EnemyAttack
     [SerializeField] protected Transform bulletSpawner;
 
     private float timer;
+
+    public GameObject BulletPrefab => bullet;
+    public Transform SpawnPoint => bulletSpawner != null ? bulletSpawner : transform;
     [SerializeField] private Animator _animator;
     protected override void Start()
     {

@@ -1,19 +1,44 @@
 using UnityEngine;
 
+public enum ProgressRequirement
+{
+    AliceQuestDone,
+    LauraQuestDone,
+    GolemCore,
+    QueenBeeDefeated,
+    GolemDefeated,
+    CampusBossesDefeated
+}
+
 /// <summary>
-/// Bloqueia uma passagem (MapTransition, Door ou Stair) até certos chefes serem derrotados.
-/// Pode ser colocado manualmente no Inspector ou adicionado pelo ProgressionManager.
+/// Bloqueia uma passagem (MapTransition, Door ou Stair) até os requisitos de progressão serem cumpridos.
+/// Pode ser colocado manualmente no Inspector ou adicionado pelo SceneRules.
 /// </summary>
 public class ProgressLock : MonoBehaviour
 {
-    public BossId[] requiredBosses = new BossId[0];
+    public ProgressRequirement[] requirements = new ProgressRequirement[0];
     [TextArea] public string lockedMessage = "Algo bloqueia a passagem...";
 
     public bool IsUnlocked()
     {
-        foreach (BossId boss in requiredBosses)
+        foreach (ProgressRequirement r in requirements)
         {
-            if (!GameProgress.IsBossDefeated(boss)) return false;
+            if (!IsMet(r)) return false;
+        }
+        return true;
+    }
+
+    public static bool IsMet(ProgressRequirement requirement)
+    {
+        ProgressData d = GameProgress.Data;
+        switch (requirement)
+        {
+            case ProgressRequirement.AliceQuestDone: return d.aliceQuest == QuestState.Done;
+            case ProgressRequirement.LauraQuestDone: return d.lauraQuest == QuestState.Done;
+            case ProgressRequirement.GolemCore: return d.hasGolemCore;
+            case ProgressRequirement.QueenBeeDefeated: return d.queenBeeDefeated;
+            case ProgressRequirement.GolemDefeated: return d.golemDefeated;
+            case ProgressRequirement.CampusBossesDefeated: return GameProgress.CampusBossesDefeated;
         }
         return true;
     }
@@ -28,5 +53,15 @@ public class ProgressLock : MonoBehaviour
 
         GameUI.Instance.ShowMessage(progressLock.lockedMessage);
         return false;
+    }
+
+    public static ProgressLock Add(GameObject target, string message, params ProgressRequirement[] reqs)
+    {
+        ProgressLock l = target.GetComponent<ProgressLock>();
+        if (l != null) return l; // configurado manualmente na cena: respeita
+        l = target.AddComponent<ProgressLock>();
+        l.requirements = reqs;
+        l.lockedMessage = message;
+        return l;
     }
 }
