@@ -15,6 +15,14 @@ public static class DirectorOffice
     public static readonly Vector3Int DeskCell = new Vector3Int(-16, 43, 0);
     public const int ItemCount = 12;
 
+    // Só objetos soltos do tileset OBJ_School: cadeira, mochilas, lixeira e relógio.
+    // (Os pedaços de lousa verdes ficavam estranhos espalhados pelo chão.)
+    private static readonly HashSet<string> AllowedSprites = new HashSet<string>
+    {
+        "OBJ_School_17", "OBJ_School_18", "OBJ_School_19", "OBJ_School_20",
+        "OBJ_School_21", "OBJ_School_10", "OBJ_School_5"
+    };
+
     public static void Ransack(Scene scene)
     {
         Tilemap chairs = FindTilemap(scene, "chairs");
@@ -77,9 +85,7 @@ public static class DirectorOffice
             TileBase tile = map.GetTile(pos);
             if (tile == null || seen.Contains(tile)) continue;
             Sprite sprite = map.GetSprite(pos);
-            if (sprite == null) continue;
-            Vector3 size = sprite.bounds.size;
-            if (size.x > 1.6f || size.y > 1.6f) continue;   // só objetos pequenos (cadeiras, livros...)
+            if (sprite == null || !AllowedSprites.Contains(sprite.name)) continue;
             seen.Add(tile);
             pool.Add((map, tile));
         }

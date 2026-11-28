@@ -227,7 +227,6 @@ public class QuestGiver : MonoBehaviour
             }, () =>
             {
                 KeyItems.Grant(KeyItem.Amulet);
-                GameUI.Instance.ShowMessage($"Aperte {GamepadSupport.Prompt("X", "RT")} para lançar uma bola de fogo.", 3.5f);
             });
             return true;
         }

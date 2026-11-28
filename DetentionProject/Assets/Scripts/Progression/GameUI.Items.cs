@@ -7,26 +7,12 @@ using UnityEngine.UI;
 
 /// <summary>
 /// Partes da GameUI ligadas aos itens:
-/// - aviso de item novo (moldura NewItem do HUD original, jogo pausa até confirmar);
 /// - HUD da caneca de café (moldura HudItem + cargas);
 /// - fade para preto (descanso na cafeteira);
 /// - Carteira: inventário de itens-chave em posições fixas (TCC 3.4.19).
 /// </summary>
 public partial class GameUI
 {
-    // ---------- aviso de item novo ----------
-    private class PendingItem { public Sprite icon; public string name; public string text; }
-    private readonly Queue<PendingItem> itemQueue = new Queue<PendingItem>();
-    private GameObject itemRoot;
-    private RectTransform itemPanel;
-    private Image itemIcon;
-    private TextMeshProUGUI itemName;
-    private TextMeshProUGUI itemText;
-    private TextMeshProUGUI itemHint;
-    private float itemOpenedAt;
-    private float itemPrevTimeScale = 1f;
-    private PlayerInputReader itemPlayerInput;
-
     // ---------- HUD do café ----------
     private GameObject coffeeRoot;
     private Image coffeeIcon;
@@ -52,10 +38,9 @@ public partial class GameUI
 
     private AudioSource uiAudio;
 
-    public bool IsItemPopupOpen => itemRoot != null && itemRoot.activeSelf;
     public bool IsWalletOpen => walletRoot != null && walletRoot.activeSelf;
     /// <summary>Algo modal aberto (o menu de pausa não deve abrir por cima).</summary>
-    public static bool IsAnyModalOpen => instance != null && (instance.IsItemPopupOpen || instance.IsWalletOpen || instance.IsDialogueOpen);
+    public static bool IsAnyModalOpen => instance != null && (instance.IsWalletOpen || instance.IsDialogueOpen);
 
     private static Sprite LoadSprite(string path) => Resources.Load<Sprite>(path);
 
@@ -93,37 +78,6 @@ public partial class GameUI
             coffeePips[i] = pip.GetComponent<Image>();
         }
         coffeeRoot.SetActive(false);
-
-        // Aviso de item novo
-        itemRoot = Panel("ItemGet", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0, 0, 0, 0.55f));
-        RectTransform ir = itemRoot.GetComponent<RectTransform>();
-        ir.offsetMin = ir.offsetMax = Vector2.zero;
-        GameObject panel = Panel("Frame", itemRoot.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(960, 540), Color.white);
-        itemPanel = panel.GetComponent<RectTransform>();
-        Image frame = panel.GetComponent<Image>();
-        if (newItemFrame != null) frame.sprite = newItemFrame; else frame.color = new Color(0.08f, 0.08f, 0.1f, 0.95f);
-        TextMeshProUGUI header = Label("Header", panel.transform, "NOVO ITEM", 30, TextAlignmentOptions.Top);
-        header.color = new Color(1f, 0.85f, 0.35f);
-        Stretch(header.rectTransform, new Vector2(40, 40), new Vector2(-40, -160));
-        itemIcon = new GameObject("Icon", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
-        itemIcon.transform.SetParent(panel.transform, false);
-        itemIcon.rectTransform.anchorMin = itemIcon.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-        itemIcon.rectTransform.anchoredPosition = new Vector2(-270, 0);
-        itemIcon.rectTransform.sizeDelta = new Vector2(200, 200);
-        itemIcon.preserveAspect = true;
-        itemIcon.raycastTarget = false;
-        itemName = Label("Name", panel.transform, "", 44, TextAlignmentOptions.TopLeft);
-        itemName.rectTransform.anchorMin = itemName.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-        itemName.rectTransform.anchoredPosition = new Vector2(110, 70);
-        itemName.rectTransform.sizeDelta = new Vector2(520, 60);
-        itemText = Label("Text", panel.transform, "", 26, TextAlignmentOptions.TopLeft);
-        itemText.rectTransform.anchorMin = itemText.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-        itemText.rectTransform.anchoredPosition = new Vector2(110, -40);
-        itemText.rectTransform.sizeDelta = new Vector2(520, 160);
-        itemHint = Label("Hint", panel.transform, "", 22, TextAlignmentOptions.BottomRight);
-        itemHint.color = new Color(1, 1, 1, 0.6f);
-        Stretch(itemHint.rectTransform, new Vector2(40, 40), new Vector2(-50, -40));
-        itemRoot.SetActive(false);
 
         // Carteira
         BuildWallet(hudItemFrame, newItemFrame);
@@ -187,61 +141,6 @@ public partial class GameUI
     private void PlayUiSound(AudioClip clip, float volume = 0.8f)
     {
         if (clip != null && uiAudio != null) uiAudio.PlayOneShot(clip, volume);
-    }
-
-    // =================== Aviso de item novo ===================
-    public void ShowItemGet(Sprite icon, string name, string text)
-    {
-        itemQueue.Enqueue(new PendingItem { icon = icon, name = name, text = text });
-    }
-
-    private void OpenNextItem()
-    {
-        PendingItem item = itemQueue.Dequeue();
-        itemIcon.sprite = item.icon;
-        itemIcon.enabled = item.icon != null;
-        itemName.text = item.name;
-        itemText.text = item.text;
-        itemHint.text = $"[{GamepadSupport.ContinueKey}]  ok";
-        itemRoot.SetActive(true);
-        itemOpenedAt = Time.unscaledTime;
-        itemPanel.localScale = Vector3.one * 0.6f;
-
-        itemPrevTimeScale = Time.timeScale == 0f ? 1f : Time.timeScale;
-        Time.timeScale = 0f;
-        itemPlayerInput = FindPlayerInput();
-        if (itemPlayerInput != null) itemPlayerInput.DisablePlayerAction();
-
-        ProgressionAssets assets = ProgressionAssets.Instance;
-        if (assets != null) PlayUiSound(assets.itemGetSound);
-    }
-
-    private void CloseItem()
-    {
-        itemRoot.SetActive(false);
-        if (itemQueue.Count > 0) return; // o próximo abre no próximo frame
-        Time.timeScale = itemPrevTimeScale;
-        if (itemPlayerInput != null && !IsDialogueOpen) itemPlayerInput.EnablePlayerAction();
-        itemPlayerInput = null;
-        RefreshObjective();
-    }
-
-    private void UpdateItemPopup()
-    {
-        if (!IsItemPopupOpen)
-        {
-            // Espera diálogos e a Carteira fecharem para mostrar
-            if (itemQueue.Count > 0 && !IsDialogueOpen && !IsWalletOpen && Time.timeScale > 0f) OpenNextItem();
-            else if (itemQueue.Count > 0 && Time.timeScale == 0f && !IsWalletOpen && !IsDialogueOpen && itemPlayerInput != null) OpenNextItem();
-            return;
-        }
-
-        float t = Time.unscaledTime - itemOpenedAt;
-        float s = t < 0.25f ? Mathf.Lerp(0.6f, 1.08f, t / 0.25f) : Mathf.Lerp(1.08f, 1f, Mathf.Clamp01((t - 0.25f) / 0.12f));
-        itemPanel.localScale = Vector3.one * s;
-        itemIcon.rectTransform.anchoredPosition = new Vector2(-270, Mathf.Sin(Time.unscaledTime * 3f) * 8f);
-
-        if (t > 0.5f && ConfirmPressed()) CloseItem();
     }
 
     // =================== HUD do café ===================
@@ -320,7 +219,7 @@ public partial class GameUI
     private bool CanOpenWallet()
     {
         if (!objectiveVisible) return false;                 // menus / loading
-        if (IsDialogueOpen || IsItemPopupOpen) return false;
+        if (IsDialogueOpen) return false;
         if (Time.timeScale == 0f) return false;              // pausa
         if (letterTop.sizeDelta.y > 1f) return false;        // cutscene
         return true;
@@ -389,12 +288,9 @@ public partial class GameUI
     /// <summary>Volta ao menu: fecha tudo e descarta avisos pendentes.</summary>
     private void ResetExtras()
     {
-        itemQueue.Clear();
-        if (itemRoot != null) itemRoot.SetActive(false);
         if (walletRoot != null) walletRoot.SetActive(false);
         if (coffeeRoot != null) coffeeRoot.SetActive(false);
         if (fadeGroup != null) fadeGroup.alpha = 0f;
-        itemPlayerInput = null;
         walletPlayerInput = null;
         Time.timeScale = 1f;
     }
@@ -402,7 +298,6 @@ public partial class GameUI
     // =================== entrada ===================
     private void UpdateExtras()
     {
-        UpdateItemPopup();
         UpdateWallet();
         UpdateCoffeeHud();
     }
@@ -412,16 +307,6 @@ public partial class GameUI
         GameObject player = GameObject.FindGameObjectWithTag("Player");
         PlayerLife life = player != null ? player.GetComponent<PlayerLife>() : null;
         return life != null ? life.input : null;
-    }
-
-    private static bool ConfirmPressed()
-    {
-        Keyboard k = Keyboard.current;
-        if (k != null && (k.eKey.wasPressedThisFrame || k.spaceKey.wasPressedThisFrame || k.enterKey.wasPressedThisFrame)) return true;
-        Mouse m = Mouse.current;
-        if (m != null && m.leftButton.wasPressedThisFrame) return true;
-        Gamepad g = Gamepad.current;
-        return g != null && (g.buttonSouth.wasPressedThisFrame || g.buttonWest.wasPressedThisFrame);
     }
 
     private static bool CancelPressed()

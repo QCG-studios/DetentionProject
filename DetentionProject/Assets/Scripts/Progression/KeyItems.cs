@@ -132,8 +132,20 @@ public static class KeyItems
 
         if (showPopup)
         {
+            // Mensagem simples (sem caixa de item novo); itens usáveis dizem como usar
             Info info = infos[item];
-            GameUI.Instance.ShowItemGet(GetSprite(item), info.name, info.description + "\n<color=#9fe39f>" + info.effect + "</color>");
+            string message = $"Você obteve: {info.name}";
+            if (item == KeyItem.Sword)
+                message += GamepadSupport.Prompt(
+                    "\nClique com o botão esquerdo para atacar. A espada mira no mouse.",
+                    "\nAperte RB para atacar. Mire com o analógico direito.");
+            else if (item == KeyItem.Coffee)
+                message += $"\nAperte {GamepadSupport.UseItemKey} para beber e recuperar vida.";
+            else if (item == KeyItem.Amulet)
+                message += $"\nAperte {GamepadSupport.Prompt("X", "RT")} para lançar uma bola de fogo.";
+            else
+                message += "\n" + info.effect;
+            GameUI.Instance.ShowMessage(message, 4.5f);
         }
     }
 }

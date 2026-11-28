@@ -129,14 +129,11 @@ public class BossLife : EnemyLife
     {
         yield return new WaitForSeconds(1.6f);
         KeyItems.Grant(reward);
-        while (GameUI.Instance.IsItemPopupOpen) yield return null;
     }
 
     private static IEnumerator EndingAfterDelay()
     {
-        yield return new WaitForSeconds(2f);
-        while (GameUI.Instance.IsItemPopupOpen) yield return null;
-        yield return new WaitForSeconds(1f);
+        yield return new WaitForSeconds(5f); // tempo para ler a mensagem do Crânio de Dragão
         yield return GameUI.Instance.PlayEnding();
     }
 
