@@ -43,6 +43,15 @@ public class Cafeteria : MonoBehaviour
         return go.AddComponent<Cafeteria>();
     }
 
+    /// <summary>Posição escolhida à mão (base da célula), sem procurar célula livre.</summary>
+    public static Cafeteria PlaceAt(Scene scene, Vector3 basePosition)
+    {
+        GameObject go = new GameObject("Cafeteira");
+        go.transform.position = new Vector3(basePosition.x, basePosition.y, 0);
+        SceneManager.MoveGameObjectToScene(go, scene);
+        return go.AddComponent<Cafeteria>();
+    }
+
     private static Vector3 SnapToFreeCell(Scene scene, Vector3 desired) => FindFreeCell(scene, desired, true, true);
 
     /// <summary>
@@ -85,7 +94,7 @@ public class Cafeteria : MonoBehaviour
                 if (!IsFloor(maps, c) || !IsFloor(maps, c + Vector3Int.down)) continue;
                 if (!IsAreaClear(grid, c)) continue;
                 Vector3 world = grid.GetCellCenterWorld(c);
-                if (NearAny(npcs, world, 1.7f) || NearExit(exits, world, 2.5f)) continue;
+                if (NearAny(npcs, world, 1.25f) || NearExit(exits, world, 2.5f)) continue;
                 // Não fica na frente de móveis/objetos (estantes, armários...): a cafeteira tem 1,5 tile de altura
                 // Móveis altos ficam ancorados na linha de cima e ocupam as colunas vizinhas: deixa uma coluna livre de cada lado
                 bool nearObject = false;
@@ -124,7 +133,18 @@ public class Cafeteria : MonoBehaviour
         return n.Contains("object") || n.Contains("chair") || n.Contains("decoration");
     }
 
-    private static bool IsWallMap(Tilemap map) => map.GetComponent<TilemapCollider2D>() != null && !IsFurnitureMap(map);
+    private static bool IsWallMap(Tilemap map) =>
+        map.GetComponent<TilemapCollider2D>() != null && !IsFurnitureMap(map) && !map.name.ToLower().Contains("frame"); // a moldura fina entre sala e corredor não é parede
+
+    private static bool IsRug(Tilemap[] maps, Vector3Int c)
+    {
+        foreach (Tilemap map in maps)
+        {
+            string n = map.name.ToLower();
+            if ((n.Contains("rug") || n.Contains("carpet") || n.Contains("tapete")) && map.HasTile(c)) return true;
+        }
+        return false;
+    }
 
     /// <summary>Parede de verdade: paredes da escola/caverna e morros/penhascos ao ar livre, não móveis.</summary>
     private static bool IsWall(Tilemap[] maps, Vector3Int c)
@@ -170,6 +190,12 @@ public class Cafeteria : MonoBehaviour
     {
         sr = gameObject.AddComponent<SpriteRenderer>();
         sr.sprite = GetMachineSprite();
+
+        // Colisão só na base (pé da máquina): o player esbarra nela, mas pode passar por trás
+        // da parte de cima, como nos outros móveis com ordenação por altura.
+        BoxCollider2D body = gameObject.AddComponent<BoxCollider2D>();
+        body.size = new Vector2(0.8f, 0.45f);
+        body.offset = new Vector2(0f, 0.25f);
 
         // Mesma camada de desenho do player, ordenada pela altura (como o resto do cenário).
         // O material NÃO é copiado do player: o dele é instanciado e recebe o flash de dano.

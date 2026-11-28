@@ -164,9 +164,35 @@ public class AutoTest : MonoBehaviour
         GameProgress.ResetProgress();
         ProgressionManager.ResetSession();
         if (name == "rainha") yield return ScenarioQueen();
+        if (name == "cafeteiras") yield return ScenarioCafeterias();
         Log($"FIM cenário {name}. Erros: {errors}");
         yield return Wait(0.5f);
         Application.Quit();
+    }
+
+    private IEnumerator ScenarioCafeterias()
+    {
+        var scenes = new (Loader.Scene scene, int spawn)[] {
+            (Loader.Scene.FirstFloor, -1), (Loader.Scene.EastCampus, 1), (Loader.Scene.Cave, 1),
+            (Loader.Scene.PinkForest, 2), (Loader.Scene.UndergroundDungeon, 1), (Loader.Scene.WestCampus, 1) };
+        foreach (var (scene, spawn) in scenes)
+        {
+            yield return LoadScene(scene, spawn);
+            Cafeteria caf = FindObjectOfType<Cafeteria>();
+            if (caf == null) { Log($"{scene}: SEM cafeteira"); continue; }
+            Vector3 c = caf.transform.position;
+            Teleport(c + new Vector3(0, -1.6f, 0));
+            yield return Wait(0.4f);
+            yield return Shot("cafeteira_" + scene);
+            // anda para cima, de encontro à cafeteira
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(Key.W));
+            yield return Wait(1.2f);
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
+            yield return Wait(0.2f);
+            Vector3 p = Player.transform.position;
+            Log($"{scene}: cafeteira {c} | player depois de andar contra ela: {p} | atravessou={(p.y > c.y + 0.3f)}");
+            yield return Shot("cafeteira_" + scene + "_encostado");
+        }
     }
 
     private IEnumerator ScenarioQueen()

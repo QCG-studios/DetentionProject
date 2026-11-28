@@ -30,7 +30,7 @@ public static class SceneRules
                 GameObject marceloInSchool = FindInScene(scene, "Marcelo");
                 if (marceloInSchool != null && MarceloRescue.IsAwayFromSchool) marceloInSchool.SetActive(false);
                 QuestSlimes.Spawn(); // se o player saiu no meio da missão, os slimes voltam
-                PlaceCafeteriaNear(scene, FindQuestNpc(QuestNpc.Alice), new Vector2(-2.6f, 0.4f));
+                Cafeteria.PlaceAt(scene, new Vector3(-16.5f, 21f, 0f)); // canto da sala da Alice: parede do fundo, à esquerda dos armários
                 foreach (ProgressLock l in LockTransitions(scene, "",
                     new[] { Loader.Scene.EastCampus, Loader.Scene.WestCampus }, ProgressRequirement.AliceQuestDone))
                 {
