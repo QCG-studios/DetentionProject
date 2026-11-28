@@ -9,6 +9,13 @@ public class MapTransition : MonoBehaviour
 
     public Loader.Scene Destination => _mapToGo;
 
+    /// <summary>Corrige para onde a passagem leva (usado pelo SceneRules em saídas copiadas de outra cena).</summary>
+    public void Retarget(Loader.Scene destination, int spawn)
+    {
+        _mapToGo = destination;
+        spawnPoint = spawn;
+    }
+
     private void OnTriggerEnter2D(Collider2D collision)
     {
         // Verifica se o objeto que colidiu tem a tag "Player"

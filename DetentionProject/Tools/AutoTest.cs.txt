@@ -186,9 +186,131 @@ public class AutoTest : MonoBehaviour
         ProgressionManager.ResetSession();
         if (name == "rainha") yield return ScenarioQueen();
         if (name == "cafeteiras") yield return ScenarioCafeterias();
+        if (name == "pausa") yield return ScenarioPause();
+        if (name == "portas") yield return ScenarioDoors();
+        if (name == "npcs")
+        {
+            yield return LoadScene(Loader.Scene.FirstFloor);
+            QuestGiver al = null;
+            foreach (QuestGiver g in FindObjectsOfType<QuestGiver>()) if (g.npc == QuestNpc.Alice) al = g;
+            if (al != null) Teleport(al.transform.position + new Vector3(0, -2f, 0));
+            yield return Wait(0.8f);
+            foreach (NpcNameLabel l in FindObjectsOfType<NpcNameLabel>()) Log("   nome: " + NpcNameLabel.DisplayName(l.name));
+            yield return Shot("nomes_primeiro_andar_sem_cafe");
+            GameObject mar = FindByName("Marcelo");
+            if (mar != null) { Teleport(mar.transform.position + new Vector3(0, -2f, 0)); yield return Wait(0.6f); yield return Shot("nome_marcelo"); }
+            yield return LoadScene(Loader.Scene.EastCampus, 1);
+            QuestGiver la = null;
+            foreach (QuestGiver g in FindObjectsOfType<QuestGiver>()) if (g.npc == QuestNpc.Laura) la = g;
+            if (la != null) Teleport(la.transform.position + new Vector3(0, -2f, 0));
+            yield return Wait(0.8f);
+            KeyItems.Grant(KeyItem.Coffee, false);
+            yield return Wait(0.5f);
+            yield return Shot("nomes_campus_leste_com_cafe");
+        }
+        if (name == "loading")
+        {
+            Loader.Load(Loader.Scene.FirstFloor);
+            float t = 0;
+            while (SceneManager.GetActiveScene().name != "Loading" && t < 10f) { t += Time.unscaledDeltaTime; yield return null; }
+            yield return null; yield return null;
+            yield return Shot("loading_" + Screen.width + "x" + Screen.height);
+            Log("Loading capturado em " + Screen.width + "x" + Screen.height);
+        }
         Log($"FIM cenário {name}. Erros: {errors}");
         yield return Wait(0.5f);
         Application.Quit();
+    }
+
+    private IEnumerator ScenarioDoors()
+    {
+        // Tudo liberado: só interessa para onde cada passagem leva
+        ProgressData d = GameProgress.Data;
+        d.aliceStep = AliceStep.Done; d.lauraQuest = QuestState.Done; d.hasGolemCore = true;
+        d.rocksPushedCave = true; d.rocksPushedWest = true; d.hasCoffee = true;
+        GameProgress.Save();
+        var doors = new (Loader.Scene scene, string door)[] {
+            (Loader.Scene.EastCampus, "CaveEntrance"), (Loader.Scene.Cave, "CavernExitTransition"),
+            (Loader.Scene.Cave, "SlimeCaveTransition"), (Loader.Scene.SlimeCave, "CavernExitTransition"),
+            (Loader.Scene.Cave, "GolemTransition"), (Loader.Scene.GolemBattle, "CavernExitTransition"),
+            (Loader.Scene.Cave, "PinkForestConection"), (Loader.Scene.PinkForestConectionCave, "MainCaveTransition"),
+            (Loader.Scene.PinkForestConectionCave, "CavernExitTransition"), (Loader.Scene.PinkForest, "CaveEntrance") };
+        bool loadingShot = false;
+        foreach (var (scene, door) in doors)
+        {
+            yield return LoadScene(scene);
+            MapTransition mt = null;
+            foreach (MapTransition m in FindObjectsOfType<MapTransition>()) if (m.name == door) mt = m;
+            if (mt == null) { Log($"{scene}/{door}: passagem NÃO encontrada"); continue; }
+            Collider2D col = mt.GetComponent<Collider2D>();
+            Vector3 target = col != null ? col.bounds.center : mt.transform.position;
+            HealPlayer();
+            Teleport(target);
+            float t = 0;
+            while (SceneManager.GetActiveScene().name == scene.ToString() && t < 6f)
+            {
+                if (!loadingShot && SceneManager.GetActiveScene().name == "Loading") { loadingShot = true; yield return Shot("loading"); }
+                t += Time.unscaledDeltaTime; yield return null;
+            }
+            while (SceneManager.GetActiveScene().name == "Loading" && t < 20f)
+            {
+                if (!loadingShot) { loadingShot = true; yield return Shot("loading"); }
+                t += Time.unscaledDeltaTime; yield return null;
+            }
+            yield return Wait(1.5f);
+            string arrived = SceneManager.GetActiveScene().name;
+            Vector3 p = Player != null ? Player.transform.position : Vector3.zero;
+            string nearest = "-"; float best = 999f;
+            foreach (MapTransition m in FindObjectsOfType<MapTransition>())
+            {
+                float dd = Vector2.Distance(m.transform.position, p);
+                if (dd < best) { best = dd; nearest = $"{m.name}->{m.Destination}"; }
+            }
+            bool onMesh = UnityEngine.AI.NavMesh.SamplePosition(p, out _, 1f, UnityEngine.AI.NavMesh.AllAreas);
+            Log($"{scene}/{door} ({mt.Destination}) => chegou em {arrived} pos={p} | passagem mais perto: {nearest} a {best:0.0} | chão/NavMesh={onMesh}");
+            yield return Shot($"porta_{scene}_{door}");
+        }
+    }
+
+    private IEnumerator ScenarioPause()
+    {
+        float music0 = PlayerPrefs.GetFloat("MusicVolume", 1f);
+        yield return LoadScene(Loader.Scene.FirstFloor);
+        yield return Press(Key.Escape);
+        yield return Wait(0.4f);
+        yield return Shot("pausa");
+        yield return Press(Key.DownArrow);
+        yield return Wait(0.2f);
+        yield return Press(Key.Enter);
+        yield return Wait(0.5f);
+        PauseMenu pm = FindObjectOfType<PauseMenu>(true);
+        Log("Opções abertas: " + (pm != null && pm.optionsPanel.activeSelf) + " | VolumeOptions: " + (pm != null && pm.optionsPanel.GetComponent<VolumeOptions>() != null));
+        yield return Shot("opcoes_volume");
+        VolumeOptions vo = pm.optionsPanel.GetComponent<VolumeOptions>();
+        Log($"   linha ao abrir: {vo.SelectedRow}");
+        yield return Press(Key.DownArrow);       // linha Música
+        yield return Wait(0.15f);
+        Log($"   depois de Baixo: linha {vo.SelectedRow}");
+        yield return Press(Key.LeftArrow);
+        yield return Wait(0.15f);
+        Log($"   depois de Esquerda: linha {vo.SelectedRow} música {PlayerPrefs.GetFloat("MusicVolume", 1f):0.00}");
+        yield return Press(Key.LeftArrow);
+        yield return Wait(0.3f);
+        Log($"   depois de Esquerda: linha {vo.SelectedRow} música {PlayerPrefs.GetFloat("MusicVolume", 1f):0.00}");
+        ProgressionAssets a = ProgressionAssets.Instance;
+        float db = 0;
+        if (a != null && a.sfxMixerGroup != null) a.sfxMixerGroup.audioMixer.GetFloat("MusicVolume", out db);
+        Log($"Música: antes {music0:0.00} -> agora {PlayerPrefs.GetFloat("MusicVolume", 1f):0.00} (mixer {db:0.0} dB)");
+        yield return Shot("opcoes_volume_musica");
+        // Voltar pelo teclado: desce até "Voltar" e confirma
+        for (int i = 0; i < 4; i++) { yield return Press(Key.DownArrow); yield return Wait(0.1f); }
+        yield return Press(Key.Enter);
+        yield return Wait(0.4f);
+        Log("Depois de Voltar: opções abertas=" + pm.optionsPanel.activeSelf + " pausa aberta=" + pm.pauseMenuUI.activeSelf);
+        yield return Shot("pausa_de_volta");
+        VolumeOptions.Set("MusicVolume", music0); // devolve o volume que estava
+        PlayerPrefs.Save();
+        Time.timeScale = 1f;
     }
 
     private IEnumerator ScenarioCafeterias()

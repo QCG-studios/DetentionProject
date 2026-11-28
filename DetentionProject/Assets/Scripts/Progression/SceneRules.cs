@@ -22,6 +22,13 @@ public static class SceneRules
     public static void Apply(Scene scene)
     {
         RebindNavMeshAgents(scene);
+        FixCaveDoors(scene);
+        ApplyScene(scene);
+        NpcNameLabel.AttachAll(scene); // nome embaixo de cada NPC (inclusive os criados acima)
+    }
+
+    private static void ApplyScene(Scene scene)
+    {
         switch (scene.name)
         {
             case nameof(Loader.Scene.FirstFloor):
@@ -110,6 +117,30 @@ public static class SceneRules
             if (!agent.isOnNavMesh)
                 Debug.LogWarning($"Inimigo fora do NavMesh: {agent.name} em {scene.name} {agent.transform.position}");
         }
+    }
+
+    /// <summary>
+    /// A Caverna dos Slimes, a arena do Golem e a Conexão com a Floresta Rosa foram feitas a partir
+    /// de uma cópia da Caverna: a saída delas ainda levava para o Campus Leste. Cada uma volta
+    /// agora para a porta certa (na Caverna: spawn 2 = porta da Caverna dos Slimes, 3 = porta do
+    /// Golem; a Conexão leva à Floresta Rosa, aparecendo na frente da entrada da caverna de lá).
+    /// </summary>
+    private static void FixCaveDoors(Scene scene)
+    {
+        Loader.Scene? destination = null;
+        int spawn = 0;
+        switch (scene.name)
+        {
+            case nameof(Loader.Scene.SlimeCave): destination = Loader.Scene.Cave; spawn = 2; break;
+            case nameof(Loader.Scene.GolemBattle): destination = Loader.Scene.Cave; spawn = 3; break;
+            // A Floresta Rosa não tem spawn perto da caverna: sem spawn, o player aparece na frente
+            // da passagem que leva de volta (ProgressionManager.TryPlaceNearReturnTransition)
+            case nameof(Loader.Scene.PinkForestConectionCave): destination = Loader.Scene.PinkForest; spawn = 99; break;
+        }
+        if (!destination.HasValue) return;
+        foreach (MapTransition t in Object.FindObjectsOfType<MapTransition>())
+            if (t.gameObject.scene == scene && t.name == "CavernExitTransition")
+                t.Retarget(destination.Value, spawn);
     }
 
     private static void SetupBoss(Scene scene, string objectName, BossId id, int health, bool endsGame,

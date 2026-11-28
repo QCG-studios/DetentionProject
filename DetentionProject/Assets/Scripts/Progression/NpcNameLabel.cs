@@ -1,0 +1,80 @@
+using System.Text.RegularExpressions;
+using TMPro;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+/// <summary>
+/// Nome do NPC logo abaixo dos pés dele. Adicionado pelo SceneRules em todo NPC da cena
+/// (objetos com NPCInteraction, inclusive os criados em tempo de execução: Ronalda, Gabriela, Marcelo).
+/// O texto é um objeto separado que segue o NPC, para não espelhar quando ele vira de lado.
+/// </summary>
+public class NpcNameLabel : MonoBehaviour
+{
+    private SpriteRenderer npcSprite;
+    private TextMeshPro label;
+    private float bottomOffset = float.NaN;
+
+    public static void AttachAll(Scene scene)
+    {
+        foreach (NPCInteraction npc in Object.FindObjectsOfType<NPCInteraction>(true))
+        {
+            if (npc.gameObject.scene != scene) continue;
+            if (npc.GetComponent<NpcNameLabel>() == null) npc.gameObject.AddComponent<NpcNameLabel>();
+        }
+    }
+
+    /// <summary>"Alice Variant (1)" -> "Alice"; alguns nomes ganham acento.</summary>
+    public static string DisplayName(string objectName)
+    {
+        string n = objectName.Replace("(Clone)", "").Replace(" Variant", "");
+        n = Regex.Replace(n, @"\s*\(\d+\)\s*$", "").Trim();
+        switch (n)
+        {
+            case "Miguel Angelo": return "Miguel Ângelo";
+            case "Otton": return "Otto";
+            case "Laercio": return "Laércio";
+        }
+        return n;
+    }
+
+    private void Start()
+    {
+        npcSprite = GetComponent<SpriteRenderer>();
+
+        GameObject go = new GameObject("Nome (" + name + ")");
+        SceneManager.MoveGameObjectToScene(go, gameObject.scene);
+        label = go.AddComponent<TextMeshPro>();
+        label.font = GameFont.Asset;
+        label.text = DisplayName(name);
+        label.fontSize = 2.8f;
+        label.alignment = TextAlignmentOptions.Center;
+        label.color = Color.white;
+        label.outlineWidth = 0.25f;
+        label.outlineColor = new Color32(20, 12, 30, 255);
+        label.rectTransform.sizeDelta = new Vector2(6f, 0.8f);
+        if (npcSprite != null)
+        {
+            label.renderer.sortingLayerID = npcSprite.sortingLayerID;
+            label.renderer.sortingOrder = npcSprite.sortingOrder + 40;
+        }
+        LateUpdate();
+    }
+
+    private void LateUpdate()
+    {
+        if (label == null) return;
+        if (float.IsNaN(bottomOffset) && npcSprite != null && npcSprite.sprite != null)
+        {
+            // Pés: parte mais baixa da malha justa do sprite (os quadros têm espaço vazio embaixo)
+            float min = float.MaxValue;
+            foreach (Vector2 v in npcSprite.sprite.vertices) min = Mathf.Min(min, v.y);
+            bottomOffset = min * transform.lossyScale.y;
+        }
+        float bottom = float.IsNaN(bottomOffset) ? -0.6f : bottomOffset;
+        label.transform.position = new Vector3(transform.position.x, transform.position.y + bottom - 0.22f, transform.position.z);
+    }
+
+    private void OnEnable() { if (label != null) label.gameObject.SetActive(true); }
+    private void OnDisable() { if (label != null) label.gameObject.SetActive(false); }
+    private void OnDestroy() { if (label != null) Destroy(label.gameObject); }
+}

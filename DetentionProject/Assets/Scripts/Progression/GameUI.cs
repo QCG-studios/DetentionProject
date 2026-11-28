@@ -492,9 +492,12 @@ public class GameUI : MonoBehaviour
 
         if (sceneHudItems != null)
         {
-            bool show = d.hasCoffee && !cutscene;
+            // O slot do item fica sempre no HUD; o café (ícone e cargas) só aparece depois de ganho
+            bool show = !cutscene;
             if (sceneHudItems.activeSelf != show) sceneHudItems.SetActive(show);
-            if (show)
+            if (sceneCoffeeIcon != null && sceneCoffeeIcon.enabled != d.hasCoffee) sceneCoffeeIcon.enabled = d.hasCoffee;
+            if (sceneCoffeeAmount != null && sceneCoffeeAmount.enabled != d.hasCoffee) sceneCoffeeAmount.enabled = d.hasCoffee;
+            if (show && d.hasCoffee)
             {
                 if (sceneCoffeeAmount != null) sceneCoffeeAmount.text = d.coffeeCharges.ToString();
                 if (sceneCoffeeIcon != null)

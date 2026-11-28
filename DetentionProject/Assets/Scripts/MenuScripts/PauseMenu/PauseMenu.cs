@@ -38,6 +38,8 @@ public class PauseMenu : MonoBehaviour
     }
 
     private void OnConfirm() {
+        // Com as Opções abertas, o Confirmar é do painel de volume (VolumeOptions), não dos botões da pausa
+        if (optionsPanel != null && optionsPanel.activeSelf) return;
         SelectOption();
     }
 
@@ -135,6 +137,8 @@ public class PauseMenu : MonoBehaviour
     {
         // Confirm do UIInputReader e o Submit do EventSystem podem chegar no mesmo frame.
         if (lastSelectFrame == Time.frameCount) return;
+        // O mesmo Confirmar/clique que fechou as Opções não pode "apertar" o botão da pausa
+        if (optionsPanel.activeSelf || Time.frameCount - optionsClosedFrame <= 1) return;
         lastSelectFrame = Time.frameCount;
 
         switch (currentSelection)
@@ -199,8 +203,11 @@ public class PauseMenu : MonoBehaviour
         trigger.triggers.Add(entry);
     }
 
+    private int optionsClosedFrame = -1;
+
     public void CloseOptionsPanel()
     {
+        optionsClosedFrame = Time.frameCount;
         optionsPanel.SetActive(false); 
         pauseMenuUI.SetActive(true);  
         currentSelection = 0;        
