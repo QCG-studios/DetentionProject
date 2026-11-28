@@ -43,6 +43,7 @@ public class SelectionsManager : MonoBehaviour
             {
                 PlayerData player = new PlayerData("Sofia", false);
                 SaveManager.SavePlayerData(player);
+                StartNewGame();
                 Loader.Load(Loader.Scene.FirstFloor);
             }
         }
@@ -58,6 +59,7 @@ public class SelectionsManager : MonoBehaviour
             {
                 PlayerData player = new PlayerData("Andre", false);
                 SaveManager.SavePlayerData(player);
+                StartNewGame();
                 Loader.Load(Loader.Scene.FirstFloor);
             }
         }
@@ -73,5 +75,17 @@ public class SelectionsManager : MonoBehaviour
         imageRight.anchoredPosition = Vector2.Lerp(imageRight.anchoredPosition, targetPositionRight, Time.deltaTime * transitionSpeed);
         imageLeft.anchoredPosition = Vector2.Lerp(imageLeft.anchoredPosition, targetPositionLeft, Time.deltaTime * transitionSpeed);
 
+    }
+
+    private bool started;
+
+    // Jogo novo: zera chefes derrotados / itens e o estado de spawn.
+    private void StartNewGame()
+    {
+        if (started) return;
+        started = true;
+        GameProgress.ResetProgress();
+        ProgressionManager.ResetSession();
+        enabled = false;
     }
 }

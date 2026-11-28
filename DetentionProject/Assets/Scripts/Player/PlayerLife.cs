@@ -79,8 +79,34 @@ public class PlayerLife : MonoBehaviour, IDamageable
 
         yield return new WaitForSeconds(2);
 
-        UnityEngine.SceneManagement.Scene currentScene = Loader.GetCurrentScene();
-        Loader.Load((Loader.Scene)Enum.Parse(typeof(Loader.Scene), currentScene.name));
+        // Recarrega a cena atual; o ProgressionManager chama Revive() quando ela terminar de carregar.
+        ProgressionManager.RespawnAfterDeath();
+    }
+
+    /// <summary>Restaura o player depois da morte (vida, física, animação e controles).</summary>
+    public void Revive()
+    {
+        StopAllCoroutines();
+        CancelInvoke();
+        StopVibration();
+
+        currentHealth = maxHealth;
+        isDead = false;
+        canTakeDamage = true;
+        isInTrigger = false;
+
+        _playerRigidBody.bodyType = RigidbodyType2D.Dynamic;
+        _playerRigidBody.velocity = Vector2.zero;
+
+        Animator animator = GetComponent<Animator>();
+        if (animator != null)
+        {
+            animator.Rebind();
+            animator.Update(0f);
+        }
+        if (flashMaterial != null) flashMaterial.SetFloat("_HitEffectAmount", 0f);
+
+        onPlayerHealthChanged.Raise(this, currentHealth);
         input.EnablePlayerAction();
     }
 
@@ -117,10 +143,6 @@ public class PlayerLife : MonoBehaviour, IDamageable
         {
             isInTrigger = false;
 
-            if (DamageCooldown() != null)
-            {
-                StopCoroutine(DamageCooldown());
-            }
         }
     }
 

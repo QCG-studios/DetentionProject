@@ -167,7 +167,7 @@ public class PlayerInputReader : InputReader
 
     private void OnInteract(InputAction.CallbackContext context)
     {
-        if (MovementEvent != null && context.started)
+        if (InteractEvent != null && context.started)
         {
             InteractEvent.Invoke();
         }

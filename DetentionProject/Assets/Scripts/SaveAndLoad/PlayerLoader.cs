@@ -48,7 +48,9 @@ public class PlayerLoader : MonoBehaviour
 
     private void Update()
     {
-        
+        // Sem save (ex.: cena aberta direto no editor) não há nome para mostrar.
+        if (loadedPlayer == null) return;
+
         onPlayerIconChanged.Raise(this, loadedPlayer.playerName);
         onPlayerTextChanged.Raise(this, loadedPlayer.playerName);
 
