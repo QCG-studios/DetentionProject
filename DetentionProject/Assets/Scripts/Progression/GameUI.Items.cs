@@ -7,7 +7,7 @@ using UnityEngine.UI;
 
 /// <summary>
 /// Partes da GameUI ligadas aos itens:
-/// - HUD da caneca de café (moldura HudItem + cargas);
+/// - HUD da caneca de café (ícone + cargas);
 /// - fade para preto (descanso na cafeteira);
 /// - Carteira: inventário de itens-chave em posições fixas (TCC 3.4.19).
 /// </summary>
@@ -50,37 +50,34 @@ public partial class GameUI
         uiAudio.playOnAwake = false;
         uiAudio.ignoreListenerPause = true;
 
-        Sprite newItemFrame = LoadSprite("Sprites/Hud/NewItem");
-        Sprite hudItemFrame = LoadSprite("Sprites/Hud/HudItem");
-
         // HUD do café (canto inferior esquerdo)
-        coffeeRoot = Panel("CoffeeHud", transform, Vector2.zero, Vector2.zero, new Vector2(30, 30), new Vector2(200, 120), Color.white);
-        Image coffeeFrame = coffeeRoot.GetComponent<Image>();
-        if (hudItemFrame != null) { coffeeFrame.sprite = hudItemFrame; coffeeFrame.type = Image.Type.Simple; }
-        else coffeeFrame.color = new Color(0, 0, 0, 0.6f);
+        coffeeRoot = Frame("CoffeeHud", transform, Vector2.zero, Vector2.zero, new Vector2(30, 30), new Vector2(230, 100));
+        RectTransform cr = coffeeRoot.GetComponent<RectTransform>();
+        cr.pivot = Vector2.zero;
+        cr.anchoredPosition = new Vector2(30, 30);
         coffeeIcon = new GameObject("Cup", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
         coffeeIcon.transform.SetParent(coffeeRoot.transform, false);
         coffeeIcon.rectTransform.anchorMin = coffeeIcon.rectTransform.anchorMax = new Vector2(0, 0.5f);
-        coffeeIcon.rectTransform.anchoredPosition = new Vector2(52, 6);
-        coffeeIcon.rectTransform.sizeDelta = new Vector2(96, 96);
+        coffeeIcon.rectTransform.anchoredPosition = new Vector2(55, 0);
+        coffeeIcon.rectTransform.sizeDelta = new Vector2(68, 68);
         coffeeIcon.preserveAspect = true;
         coffeeIcon.sprite = KeyItems.GetSprite(KeyItem.Coffee);
         coffeeIcon.raycastTarget = false;
         coffeeText = Label("Count", coffeeRoot.transform, "", 30, TextAlignmentOptions.Left);
         coffeeText.rectTransform.anchorMin = coffeeText.rectTransform.anchorMax = new Vector2(0, 0.5f);
-        coffeeText.rectTransform.anchoredPosition = new Vector2(150, 18);
-        coffeeText.rectTransform.sizeDelta = new Vector2(90, 40);
+        coffeeText.rectTransform.pivot = new Vector2(0, 0.5f);
+        coffeeText.rectTransform.anchoredPosition = new Vector2(100, 14);
+        coffeeText.rectTransform.sizeDelta = new Vector2(110, 36);
         coffeePips = new Image[4];
         for (int i = 0; i < coffeePips.Length; i++)
         {
             GameObject pip = Panel("Pip" + i, coffeeRoot.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f),
-                new Vector2(112 + i * 18, -22), new Vector2(12, 12), Color.white);
+                new Vector2(108 + i * 26, -20), new Vector2(16, 16), Color.white);
             coffeePips[i] = pip.GetComponent<Image>();
         }
         coffeeRoot.SetActive(false);
 
-        // Carteira
-        BuildWallet(hudItemFrame, newItemFrame);
+        BuildWallet();
 
         // Fade (acima de tudo)
         GameObject fade = Panel("Fade", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.black);
@@ -91,51 +88,63 @@ public partial class GameUI
         fadeGroup.blocksRaycasts = false;
     }
 
-    private void BuildWallet(Sprite slotFrame, Sprite bigFrame)
+    /// <summary>
+    /// Carteira: tudo fica dentro de uma moldura de 1040x760 (no Canvas de referência 1920x1080):
+    /// título, grade 4x2 de itens, quadro de descrição e dica de botões.
+    /// </summary>
+    private void BuildWallet()
     {
-        walletRoot = Panel("Wallet", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.02f, 0.02f, 0.04f, 0.82f));
+        walletRoot = Panel("Wallet", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.02f, 0.02f, 0.04f, 0.75f));
         RectTransform wr = walletRoot.GetComponent<RectTransform>();
         wr.offsetMin = wr.offsetMax = Vector2.zero;
 
-        TextMeshProUGUI title = Label("Title", walletRoot.transform, "CARTEIRA", 56, TextAlignmentOptions.Top);
-        title.color = new Color(1f, 0.85f, 0.35f);
-        Stretch(title.rectTransform, new Vector2(0, 0), new Vector2(0, -70));
+        GameObject panel = Frame("Panel", walletRoot.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1040, 760));
 
-        const float slot = 150f, gap = 30f;
+        TextMeshProUGUI title = Label("Title", panel.transform, "CARTEIRA", 52, TextAlignmentOptions.Center);
+        title.color = FrameSelected;
+        Place(title.rectTransform, new Vector2(0, 330), new Vector2(900, 70));
+
+        const float slot = 140f, gap = 24f;
         float width = WalletColumns * slot + (WalletColumns - 1) * gap;
         for (int i = 0; i < KeyItems.Order.Length; i++)
         {
             int col = i % WalletColumns, row = i / WalletColumns;
             Vector2 pos = new Vector2(-width / 2f + slot / 2f + col * (slot + gap), 150 - row * (slot + gap));
-            GameObject s = Panel("Slot" + i, walletRoot.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), pos, new Vector2(slot, slot), Color.white);
-            Image img = s.GetComponent<Image>();
-            if (slotFrame != null) img.sprite = slotFrame; else img.color = new Color(0.1f, 0.1f, 0.12f, 1f);
-            walletSlots.Add(img);
+            GameObject s = Frame("Slot" + i, panel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), pos, new Vector2(slot, slot));
+            walletSlots.Add(s.GetComponent<Image>());
 
             Image icon = new GameObject("Icon", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
             icon.transform.SetParent(s.transform, false);
             icon.rectTransform.anchorMin = Vector2.zero;
             icon.rectTransform.anchorMax = Vector2.one;
-            icon.rectTransform.offsetMin = new Vector2(18, 18);
-            icon.rectTransform.offsetMax = new Vector2(-18, -18);
+            icon.rectTransform.offsetMin = new Vector2(26, 26);
+            icon.rectTransform.offsetMax = new Vector2(-26, -26);
             icon.preserveAspect = true;
             icon.raycastTarget = false;
             walletIcons.Add(icon);
         }
 
-        GameObject info = Panel("Info", walletRoot.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -250), new Vector2(width + 120, 230), Color.white);
-        Image infoImg = info.GetComponent<Image>();
-        if (bigFrame != null) infoImg.sprite = bigFrame; else infoImg.color = new Color(0.08f, 0.08f, 0.1f, 0.95f);
-        walletName = Label("Name", info.transform, "", 36, TextAlignmentOptions.TopLeft);
-        walletName.color = new Color(1f, 0.85f, 0.35f);
-        Stretch(walletName.rectTransform, new Vector2(40, 30), new Vector2(-40, -30));
-        walletText = Label("Text", info.transform, "", 25, TextAlignmentOptions.TopLeft);
-        Stretch(walletText.rectTransform, new Vector2(40, 30), new Vector2(-40, -80));
+        GameObject info = Frame("Info", panel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -228), new Vector2(940, 190));
+        walletName = Label("Name", info.transform, "", 34, TextAlignmentOptions.TopLeft);
+        walletName.color = FrameSelected;
+        Stretch(walletName.rectTransform, new Vector2(30, 130), new Vector2(-30, -20));
+        FitText(walletName, 22, 34);
+        walletText = Label("Text", info.transform, "", 24, TextAlignmentOptions.TopLeft);
+        Stretch(walletText.rectTransform, new Vector2(30, 18), new Vector2(-30, -66));
+        FitText(walletText, 16, 24);
 
-        walletHint = Label("Hint", walletRoot.transform, "", 22, TextAlignmentOptions.Bottom);
+        walletHint = Label("Hint", panel.transform, "", 20, TextAlignmentOptions.Center);
         walletHint.color = new Color(1, 1, 1, 0.6f);
-        Stretch(walletHint.rectTransform, new Vector2(0, 30), new Vector2(0, 0));
+        Place(walletHint.rectTransform, new Vector2(0, -347), new Vector2(940, 30));
         walletRoot.SetActive(false);
+    }
+
+    private static void Place(RectTransform rt, Vector2 pos, Vector2 size)
+    {
+        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = pos;
+        rt.sizeDelta = size;
     }
 
     private void PlayUiSound(AudioClip clip, float volume = 0.8f)
@@ -208,12 +217,9 @@ public partial class GameUI
         }
         else if (nav == Vector2.zero) navCooldown = 0f;
 
-        // selecionado pulsa
-        for (int i = 0; i < walletSlots.Count; i++)
-        {
-            float k = i == walletIndex ? 1f + Mathf.Sin(Time.unscaledTime * 6f) * 0.04f + 0.08f : 1f;
-            walletSlots[i].rectTransform.localScale = Vector3.one * k;
-        }
+        // selecionado pisca de leve na borda (sem mudar de tamanho, para não sair da moldura)
+        float glow = 0.75f + Mathf.Sin(Time.unscaledTime * 6f) * 0.25f;
+        walletSlots[walletIndex].color = Color.Lerp(FrameLight, FrameSelected, glow);
     }
 
     private bool CanOpenWallet()
@@ -258,7 +264,7 @@ public partial class GameUI
             walletIcons[i].enabled = walletIcons[i].sprite != null;
             // Ainda não obtido: silhueta escura (posição fixa, como no inventário do TCC)
             walletIcons[i].color = has ? Color.white : delivered ? new Color(1, 1, 1, 0.35f) : new Color(0, 0, 0, 0.75f);
-            walletSlots[i].color = i == walletIndex ? new Color(1f, 0.85f, 0.35f) : Color.white;
+            walletSlots[i].color = i == walletIndex ? FrameSelected : FrameLight;
         }
 
         KeyItem sel = KeyItems.Order[walletIndex];

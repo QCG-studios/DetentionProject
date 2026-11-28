@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using Cinemachine;
 using UnityEngine;
@@ -26,6 +27,7 @@ public class ProgressionManager : MonoBehaviour
     private string currentScene;
     private bool reviving;
     private bool toCheckpoint;
+    private bool respawning;
     private readonly Dictionary<string, Vector3> arrivalPositions = new Dictionary<string, Vector3>();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -65,17 +67,39 @@ public class ProgressionManager : MonoBehaviour
     public static void RespawnAfterDeath()
     {
         if (Instance == null) return;
-        Instance.reviving = true;
-        Instance.pendingSpawn = -1;
+        Instance.StartCoroutine(Instance.RespawnRoutine());
+    }
 
-        // Volta para a última cafeteira em que descansou (se houver)
-        if (Instance.TryLoadCheckpoint()) return;
+    /// <summary>
+    /// Morte: escurece a tela e recarrega direto a cena da última cafeteira (ou a atual).
+    /// Não usa a tela de Loading: carregar por ela a partir da morte deixava o jogo preso
+    /// no Loading com o player estático.
+    /// </summary>
+    private IEnumerator RespawnRoutine()
+    {
+        if (respawning) yield break;
+        respawning = true;
 
-        Scene scene = SceneManager.GetActiveScene();
-        if (System.Enum.TryParse(scene.name, out Loader.Scene target))
-            Loader.Load(target);
-        else
-            SceneManager.LoadScene(scene.name);
+        yield return GameUI.Instance.FadeTo(1f, 0.5f);
+        Time.timeScale = 1f;
+
+        ProgressData d = GameProgress.Data;
+        string target = SceneManager.GetActiveScene().name;
+        toCheckpoint = false;
+        if (d.hasCheckpoint && !string.IsNullOrEmpty(d.checkpointScene) && Application.CanStreamedLevelBeLoaded(d.checkpointScene))
+        {
+            target = d.checkpointScene;
+            toCheckpoint = true;
+        }
+        reviving = true;
+        pendingSpawn = -1;
+
+        AsyncOperation op = SceneManager.LoadSceneAsync(target);
+        while (op != null && !op.isDone) yield return null;
+
+        yield return new WaitForSecondsRealtime(0.2f);
+        yield return GameUI.Instance.FadeTo(0f, 0.5f);
+        respawning = false;
     }
 
     /// <summary>Botão "Continuar": volta para a última cafeteira (ou para a escola).</summary>

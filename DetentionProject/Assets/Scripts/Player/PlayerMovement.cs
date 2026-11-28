@@ -111,6 +111,9 @@ public class PlayerMovement : MonoBehaviour
 
     private void FixedUpdate()
     {
+        // Morto (corpo estático): não tenta mover
+        if (_playerRigidBody.bodyType != RigidbodyType2D.Dynamic) return;
+
         Flip();
 
         if (!_isDodging)

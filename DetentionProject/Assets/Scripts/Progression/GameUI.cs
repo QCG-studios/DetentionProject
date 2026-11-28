@@ -58,8 +58,7 @@ public partial class GameUI : MonoBehaviour
 
     private void Build()
     {
-        font = Resources.Load<TMP_FontAsset>("Menu/quadriana SDF 1");
-        if (font == null) font = TMP_Settings.defaultFontAsset;
+        font = GameFont.Asset;
 
         Canvas canvas = gameObject.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -67,39 +66,43 @@ public partial class GameUI : MonoBehaviour
         CanvasScaler scaler = gameObject.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920, 1080);
-        scaler.matchWidthOrHeight = 0.5f;
+        // Mesmas proporções do Canvas do jogo (#Canvas: 1920x1080, casando pela largura)
+        scaler.matchWidthOrHeight = 0f;
 
         // Objetivo (canto superior direito)
-        objectiveRoot = Panel("Objective", transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-30, -30), new Vector2(600, 190), new Color(0, 0, 0, 0.55f));
+        objectiveRoot = Frame("Objective", transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-30, -30), new Vector2(600, 190));
         TextMeshProUGUI title = Label("Title", objectiveRoot.transform, "OBJETIVO", 26, TextAlignmentOptions.TopLeft);
         objectiveTitle = title;
         Stretch(title.rectTransform, new Vector2(18, 10), new Vector2(-18, -8));
         title.color = new Color(1f, 0.85f, 0.35f);
         objectiveText = Label("Text", objectiveRoot.transform, "", 24, TextAlignmentOptions.TopLeft);
-        Stretch(objectiveText.rectTransform, new Vector2(18, 60), new Vector2(-18, -42));
+        Stretch(objectiveText.rectTransform, new Vector2(22, 60), new Vector2(-22, -46));
+        FitText(objectiveText, 16, 24);
         sideText = Label("Side", objectiveRoot.transform, "", 21, TextAlignmentOptions.BottomLeft);
         sideText.color = new Color(0.75f, 0.9f, 1f);
         Stretch(sideText.rectTransform, new Vector2(18, 10), new Vector2(-18, -130));
 
         // Caixa de diálogo das quests (parte de baixo da tela)
-        dialogueRoot = Panel("Dialogue", transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 40), new Vector2(1400, 230), new Color(0.05f, 0.04f, 0.08f, 0.92f));
+        dialogueRoot = Frame("Dialogue", transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 40), new Vector2(1400, 230));
         dialogueName = Label("Name", dialogueRoot.transform, "", 32, TextAlignmentOptions.TopLeft);
         dialogueName.color = new Color(1f, 0.85f, 0.35f);
-        Stretch(dialogueName.rectTransform, new Vector2(30, 20), new Vector2(-30, -16));
+        Stretch(dialogueName.rectTransform, new Vector2(34, 20), new Vector2(-34, -22));
         dialogueText = Label("Text", dialogueRoot.transform, "", 30, TextAlignmentOptions.TopLeft);
-        Stretch(dialogueText.rectTransform, new Vector2(30, 40), new Vector2(-30, -62));
+        Stretch(dialogueText.rectTransform, new Vector2(34, 44), new Vector2(-34, -68));
+        FitText(dialogueText, 20, 30);
         dialogueHint = Label("Hint", dialogueRoot.transform, "", 20, TextAlignmentOptions.BottomRight);
         dialogueHint.color = new Color(1, 1, 1, 0.6f);
-        Stretch(dialogueHint.rectTransform, new Vector2(30, 12), new Vector2(-30, -12));
+        Stretch(dialogueHint.rectTransform, new Vector2(34, 16), new Vector2(-34, -16));
         GamepadSupport.OnDeviceChanged += RefreshPrompts;
         dialogueRoot.SetActive(false);
 
         // Mensagem rápida (centro inferior)
-        GameObject toast = Panel("Toast", transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 220), new Vector2(1100, 110), new Color(0, 0, 0, 0.7f));
+        GameObject toast = Frame("Toast", transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 220), new Vector2(1100, 120));
         toastGroup = toast.AddComponent<CanvasGroup>();
         toastGroup.alpha = 0;
         toastText = Label("Text", toast.transform, "", 30, TextAlignmentOptions.Center);
-        Stretch(toastText.rectTransform, new Vector2(20, 10), new Vector2(-20, -10));
+        Stretch(toastText.rectTransform, new Vector2(30, 16), new Vector2(-30, -16));
+        FitText(toastText, 18, 30);
 
         // Barra do chefe (centro superior)
         bossRoot = Panel("BossBar", transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -40), new Vector2(900, 70), new Color(0, 0, 0, 0));
@@ -137,6 +140,46 @@ public partial class GameUI : MonoBehaviour
     }
 
     #region helpers
+    private static readonly Color FrameLight = new Color(0.95f, 0.93f, 0.88f, 1f);
+    private static readonly Color FrameDark = new Color(0.07f, 0.06f, 0.09f, 0.96f);
+    private static readonly Color FrameSelected = new Color(1f, 0.82f, 0.3f, 1f);
+
+    /// <summary>
+    /// Moldura no estilo do HUD do jogo (borda clara, faixa escura, filete claro e fundo escuro),
+    /// feita com Images esticadas: não distorce como os sprites de moldura esticados.
+    /// O Image da raiz é a borda externa (trocar a cor dele destaca a moldura).
+    /// </summary>
+    private GameObject Frame(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax, Vector2 pos, Vector2 size)
+    {
+        GameObject root = Panel(name, parent, anchorMin, anchorMax, pos, size, FrameLight);
+        Layer("Gap", root.transform, 4, FrameDark);
+        Layer("Line", root.transform, 7, new Color(FrameLight.r, FrameLight.g, FrameLight.b, 0.55f));
+        Layer("Fill", root.transform, 9, FrameDark);
+        return root;
+    }
+
+    private static void Layer(string name, Transform parent, float inset, Color color)
+    {
+        GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(parent, false);
+        RectTransform rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = new Vector2(inset, inset);
+        rt.offsetMax = new Vector2(-inset, -inset);
+        Image img = go.GetComponent<Image>();
+        img.color = color;
+        img.raycastTarget = false;
+    }
+
+    /// <summary>Texto reduz a fonte em vez de vazar da caixa.</summary>
+    private static void FitText(TextMeshProUGUI t, float min, float max)
+    {
+        t.enableAutoSizing = true;
+        t.fontSizeMin = min;
+        t.fontSizeMax = max;
+        t.overflowMode = TextOverflowModes.Ellipsis;
+    }
     private GameObject Panel(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax, Vector2 pos, Vector2 size, Color color)
     {
         GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image));
@@ -209,10 +252,10 @@ public partial class GameUI : MonoBehaviour
             objectiveTitle.gameObject.SetActive(false);
             objectiveText.gameObject.SetActive(false);
             sideText.text = side;
-            Stretch(sideText.rectTransform, new Vector2(16, 8), new Vector2(-16, -8));
+            Stretch(sideText.rectTransform, new Vector2(22, 12), new Vector2(-22, -12));
             sideText.alignment = TextAlignmentOptions.Right;
             rt.anchoredPosition = new Vector2(-30, -120);
-            rt.sizeDelta = new Vector2(560, string.IsNullOrEmpty(side) ? 0 : 34 + 26 * side.Split('\n').Length);
+            rt.sizeDelta = new Vector2(560, string.IsNullOrEmpty(side) ? 0 : 44 + 26 * side.Split('\n').Length);
             objectiveRoot.SetActive(!string.IsNullOrEmpty(side));
         }
         else

@@ -4,6 +4,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
+using UnityEngine.Tilemaps;
 
 /// <summary>
 /// Cafeteira: ponto de descanso (como as fogueiras de Dark Souls).
@@ -28,12 +29,74 @@ public class Cafeteria : MonoBehaviour
     private float puffTimer;
     private readonly List<(Transform t, SpriteRenderer r, float born, Vector2 seed)> puffs = new List<(Transform, SpriteRenderer, float, Vector2)>();
 
-    public static Cafeteria Place(Scene scene, Vector3 position)
+    /// <summary>
+    /// Cria a cafeteira alinhada ao Grid do tilemap: procura, perto da posição desejada,
+    /// uma célula com chão e sem parede/objeto (nem na célula de cima, já que ela tem
+    /// 1,5 tile de altura) e coloca a base dela na base da célula.
+    /// </summary>
+    public static Cafeteria Place(Scene scene, Vector3 desired)
     {
+        Vector3 position = SnapToFreeCell(scene, desired);
         GameObject go = new GameObject("Cafeteira");
         go.transform.position = new Vector3(position.x, position.y, 0);
         SceneManager.MoveGameObjectToScene(go, scene);
         return go.AddComponent<Cafeteria>();
+    }
+
+    private static Vector3 SnapToFreeCell(Scene scene, Vector3 desired)
+    {
+        Grid grid = null;
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            grid = root.GetComponentInChildren<Grid>();
+            if (grid != null) break;
+        }
+        if (grid == null) return desired;
+
+        Tilemap[] maps = grid.GetComponentsInChildren<Tilemap>();
+        Vector3Int start = grid.WorldToCell(desired);
+        Vector3 cell = grid.cellSize;
+
+        Vector3Int best = start;
+        float bestDist = float.MaxValue;
+        bool found = false;
+        for (int r = 0; r <= 6 && !found; r++)
+        {
+            for (int dx = -r; dx <= r; dx++)
+                for (int dy = -r; dy <= r; dy++)
+                {
+                    if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != r) continue; // só o anel atual
+                    Vector3Int c = new Vector3Int(start.x + dx, start.y + dy, start.z);
+                    if (!IsFreeCell(grid, maps, c)) continue;
+                    float d = dx * dx + dy * dy * 1.5f; // prefere ficar na mesma linha
+                    if (d < bestDist) { bestDist = d; best = c; found = true; }
+                }
+        }
+
+        Vector3 center = grid.GetCellCenterWorld(best);
+        return new Vector3(center.x, center.y - cell.y * 0.5f, 0); // base da célula (pivô do sprite na base)
+    }
+
+    private static bool IsFreeCell(Grid grid, Tilemap[] maps, Vector3Int c)
+    {
+        bool ground = false;
+        Vector3Int above = c + Vector3Int.up;
+        foreach (Tilemap map in maps)
+        {
+            bool solid = map.GetComponent<TilemapCollider2D>() != null;
+            if (solid && (map.HasTile(c) || map.HasTile(above))) return false;
+            if (!solid && map.HasTile(c)) ground = true;
+        }
+        if (!ground) return false;
+
+        // Nada sólido (árvores, móveis, NPCs) ocupando a área da cafeteira
+        Vector3 center = grid.GetCellCenterWorld(c) + new Vector3(0, grid.cellSize.y * 0.25f, 0);
+        foreach (Collider2D col in Physics2D.OverlapBoxAll(center, new Vector2(grid.cellSize.x * 0.9f, grid.cellSize.y * 1.4f), 0f))
+        {
+            if (col.isTrigger || col.CompareTag("Player")) continue;
+            return false;
+        }
+        return true;
     }
 
     private void Awake()
@@ -62,8 +125,7 @@ public class Cafeteria : MonoBehaviour
         text.transform.SetParent(transform, false);
         text.transform.localPosition = new Vector3(0, 1.9f, 0);
         prompt = text.AddComponent<TextMeshPro>();
-        TMP_FontAsset font = Resources.Load<TMP_FontAsset>("Menu/quadriana SDF 1");
-        if (font != null) prompt.font = font;
+        prompt.font = GameFont.Asset;
         prompt.fontSize = 3.2f;
         prompt.alignment = TextAlignmentOptions.Center;
         prompt.rectTransform.sizeDelta = new Vector2(6, 1);

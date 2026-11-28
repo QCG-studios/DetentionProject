@@ -115,9 +115,6 @@ public static class SceneRules
         if (anchor == null) return;
         Vector3 pos = anchor.transform.position + (Vector3)offset;
         pos.z = 0;
-        // Encaixa no chão andável quando a cena tem NavMesh
-        if (UnityEngine.AI.NavMesh.SamplePosition(pos, out UnityEngine.AI.NavMeshHit hit, 2f, UnityEngine.AI.NavMesh.AllAreas))
-            pos = new Vector3(hit.position.x, hit.position.y, 0);
         Cafeteria.Place(scene, pos);
     }
 

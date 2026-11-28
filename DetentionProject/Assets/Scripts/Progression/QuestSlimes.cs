@@ -133,8 +133,20 @@ public class EnemySpawnAnimation : MonoBehaviour
 
         transform.localScale = baseScale;
         foreach (Collider2D col in colliders) if (col != null) col.enabled = true;
-        if (agent != null) agent.enabled = true;
-        foreach (Behaviour beh in paused) if (beh != null) beh.enabled = true;
+        bool onNavMesh = true;
+        if (agent != null)
+        {
+            agent.enabled = true;
+            // Garante que o slime está sobre o NavMesh (senão o SetDestination dá erro todo frame)
+            if (!agent.isOnNavMesh)
+            {
+                if (NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 4f, NavMesh.AllAreas))
+                    agent.Warp(hit.position);
+                onNavMesh = agent.isOnNavMesh;
+            }
+        }
+        foreach (Behaviour beh in paused)
+            if (beh != null && (onNavMesh || !(beh is EnemyMovement))) beh.enabled = true;
         Destroy(this);
     }
 
