@@ -9,7 +9,7 @@ using UnityEngine.UI;
 /// HUD de progressão criado em tempo de execução (não precisa de prefab):
 /// objetivo atual, mensagens rápidas, barra de vida do chefe e tela final.
 /// </summary>
-public class GameUI : MonoBehaviour
+public partial class GameUI : MonoBehaviour
 {
     private static GameUI instance;
 
@@ -132,6 +132,8 @@ public class GameUI : MonoBehaviour
         letterBottom = Panel("LetterboxBottom", transform, new Vector2(0, 0), new Vector2(1, 0), Vector2.zero, new Vector2(0, 0), Color.black).GetComponent<RectTransform>();
         letterTop.SetSiblingIndex(0);
         letterBottom.SetSiblingIndex(0);
+
+        BuildExtras(); // GameUI.Items.cs: aviso de item novo, HUD do café, fade e Carteira
     }
 
     #region helpers
@@ -296,6 +298,7 @@ public class GameUI : MonoBehaviour
 
     private void Update()
     {
+        UpdateExtras();
         if (!IsDialogueOpen || Time.frameCount == dialogueOpenedFrame) return;
         if (!AdvancePressed()) return;
 
@@ -394,6 +397,7 @@ public class GameUI : MonoBehaviour
         HideBossBar();
         SetObjectiveVisible(false);
         SetLetterbox(false);
+        ResetExtras();
         if (toastRoutine != null) StopCoroutine(toastRoutine);
         toastRoutine = null;
         toastGroup.alpha = 0;

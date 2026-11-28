@@ -115,8 +115,8 @@ public class BossLife : EnemyLife
 
         if (_collider != null) _collider.enabled = false;
 
-        GameUI.Instance.ShowMessage(
-            $"{GameProgress.BossDisplayName(bossId)} foi derrotado!\nVocê obteve: {GameProgress.BossRewardName(bossId)}", 4f);
+        GameUI.Instance.ShowMessage($"{GameProgress.BossDisplayName(bossId)} foi derrotado!", 3f);
+        GameUI.Instance.StartCoroutine(RewardAfterDelay(GameProgress.BossReward(bossId)));
 
         if (endsGameOnDeath)
             GameUI.Instance.StartCoroutine(EndingAfterDelay());
@@ -124,9 +124,19 @@ public class BossLife : EnemyLife
         StartCoroutine(FadeOut());
     }
 
+    /// <summary>O item do chefe aparece depois que ele some (momento de obtenção).</summary>
+    private static IEnumerator RewardAfterDelay(KeyItem reward)
+    {
+        yield return new WaitForSeconds(1.6f);
+        KeyItems.Grant(reward);
+        while (GameUI.Instance.IsItemPopupOpen) yield return null;
+    }
+
     private static IEnumerator EndingAfterDelay()
     {
-        yield return new WaitForSeconds(4f);
+        yield return new WaitForSeconds(2f);
+        while (GameUI.Instance.IsItemPopupOpen) yield return null;
+        yield return new WaitForSeconds(1f);
         yield return GameUI.Instance.PlayEnding();
     }
 

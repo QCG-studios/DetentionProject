@@ -31,9 +31,9 @@ public static class QuestTracker
             changed = true;
             if (d.lauraSlimeKills >= GameProgress.LauraSlimesNeeded)
             {
-                d.hasCandyBag = true;
                 d.lauraQuest = QuestState.ReadyToTurnIn;
-                GameUI.Instance.ShowMessage("Um slime deixou cair algo... Você encontrou o Saco de Balas da Laura!");
+                GameUI.Instance.ShowMessage("Um slime deixou cair algo...", 2f);
+                KeyItems.Grant(KeyItem.CandyBag);
             }
         }
 

@@ -22,6 +22,9 @@ public class PlayerMovement : MonoBehaviour
     /// <summary>Redução temporária de velocidade durante o golpe da espada.</summary>
     [HideInInspector] public float attackSpeedFactor = 1f;
 
+    /// <summary>Redução temporária de velocidade ao usar itens (beber café).</summary>
+    [HideInInspector] public float itemSpeedFactor = 1f;
+
     /// <summary>Última direção em que o player andou (mira do controle sem analógico direito).</summary>
     public Vector2 LastDirection => _lastDir;
     private Vector2 _playerDir;
@@ -112,7 +115,7 @@ public class PlayerMovement : MonoBehaviour
 
         if (!_isDodging)
         {
-            _playerRigidBody.MovePosition(_playerRigidBody.position + _playerDir * _playerSpd * speedMultiplier * attackSpeedFactor * Time.fixedDeltaTime);
+            _playerRigidBody.MovePosition(_playerRigidBody.position + _playerDir * _playerSpd * speedMultiplier * attackSpeedFactor * itemSpeedFactor * Time.fixedDeltaTime);
             _playerAnimator.SetFloat(_horizontal, _playerDir.x);
             _playerAnimator.SetFloat(_vertical, _playerDir.y);     
         }

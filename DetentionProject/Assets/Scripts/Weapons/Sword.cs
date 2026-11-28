@@ -66,6 +66,8 @@ public class Sword : MonoBehaviour
 
     private void OnAttack()
     {
+        if (PlayerItems.IsDrinking) return; // bebendo café
+
         if (canAttack && !isAttacking)
         {
             Attack();

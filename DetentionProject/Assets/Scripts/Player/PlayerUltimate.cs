@@ -10,6 +10,12 @@ public class PlayerUltimate : MonoBehaviour
     public float cooldownTime = 5f;
     public float fadeoutDuration = 2f;
 
+    [Header("Curl noise (trajetória)")]
+    [Tooltip("Força do desvio de curl noise somado à velocidade.")]
+    public float curlStrength = 2.2f;
+    [Tooltip("Velocidade com que a bola de fogo percorre o campo de ruído.")]
+    public float curlFrequency = 1.6f;
+
     private bool canCast = true;
 
     [Header("Input")]
@@ -27,8 +33,8 @@ public class PlayerUltimate : MonoBehaviour
 
     private void OnUltimate()
     {
-        // A bola de fogo só fica disponível depois de pegar a espada.
-        if (canCast && GameProgress.HasSword)
+        // A bola de fogo só fica disponível com o Amuleto do Piromante (TCC 3.2.4).
+        if (canCast && KeyItems.Has(KeyItem.Amulet))
         {
             StartCoroutine(CastFireball());
         }
@@ -60,14 +66,21 @@ public class PlayerUltimate : MonoBehaviour
 
     IEnumerator FadeOutVelocity(Rigidbody2D rb, Vector2 initialDirection)
     {
+        // Cada bola de fogo percorre um trecho diferente do campo de curl noise
+        Vector2 seed = new Vector2(Random.Range(0f, 1000f), Random.Range(0f, 1000f));
         float elapsedTime = 0f;
-        while (elapsedTime < fadeoutDuration)
+        while (elapsedTime < fadeoutDuration && rb != null)
         {
             float t = elapsedTime / fadeoutDuration;
-            rb.velocity = initialDirection * Mathf.Lerp(fireballSpeed, 0f, t);
+            Vector2 forward = initialDirection * Mathf.Lerp(fireballSpeed, 0f, t);
+
+            // Desvio que "enrola" suavemente; cresce conforme a bola perde velocidade
+            Vector2 curl = CurlNoise.Sample(seed + new Vector2(elapsedTime * curlFrequency, elapsedTime * curlFrequency * 0.37f));
+            rb.velocity = forward + curl * curlStrength * Mathf.Lerp(0.4f, 1f, t);
+
             elapsedTime += Time.deltaTime;
             yield return null;
         }
-        rb.velocity = Vector2.zero; 
+        if (rb != null) rb.velocity = Vector2.zero;
     }
 }

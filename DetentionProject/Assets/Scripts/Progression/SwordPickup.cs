@@ -119,7 +119,6 @@ public class SwordPickup : MonoBehaviour
     {
         pickedUp = true;
 
-        SaveManager.SavePlayerData(new PlayerData(null, true));
         PlayerLoader loader = player.GetComponentInChildren<PlayerLoader>(true);
         if (loader != null && loader.activeWeapon != null) loader.activeWeapon.SetActive(true);
 
@@ -127,7 +126,7 @@ public class SwordPickup : MonoBehaviour
         d.swordCutsceneSeen = true;
         GameProgress.Save();
 
-        GameUI.Instance.ShowMessage($"Você obteve: Espada!\n{GamepadSupport.Prompt("Clique", "RB")} para atacar.", 3.5f);
+        KeyItems.Grant(KeyItem.Sword);
         if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(3f, 0.3f);
         Destroy(gameObject);
     }

@@ -21,6 +21,22 @@ public class ProgressionAssets : ScriptableObject
     [Tooltip("Efeito de partículas quando um inimigo surge.")]
     public GameObject spawnEffectPrefab;
 
+    [Header("Player (para Continuar / reaparecer em qualquer cena)")]
+    public GameObject playerPrefab;
+    public GameObject soundManagerPrefab;
+
+    [Header("Cafeteira")]
+    public Vector2 cafeteriaSize = new Vector2(1f, 1.5f);
+
+    [Header("Sons")]
+    public AudioClip itemGetSound;
+    public AudioClip uiMoveSound;
+    public AudioClip walletOpenSound;
+    public AudioClip walletCloseSound;
+    public AudioClip drinkSound;
+    public AudioClip healSound;
+    public AudioClip restSound;
+
     private static ProgressionAssets instance;
 
     public static ProgressionAssets Instance

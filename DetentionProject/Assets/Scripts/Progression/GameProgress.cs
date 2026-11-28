@@ -43,6 +43,13 @@ public class ProgressData
     public int coffeeCharges;
     public bool hasPudim;        // Prato de Pudim: +velocidade
     public bool hasCandyBag;     // Saco de Balas da Laura (item de quest)
+    public bool hasAmulet;       // Amuleto do Piromante: libera a bola de fogo
+
+    // Último lugar de descanso (cafeteira): onde o player volta ao morrer / continuar
+    public bool hasCheckpoint;
+    public string checkpointScene;
+    public float checkpointX;
+    public float checkpointY;
 
     // Quests
     public int aliceStep;         // tutorial da Alice (ver AliceStep)
@@ -65,7 +72,8 @@ public static class GameProgress
     public const int AliceSlimes = 3;
     public const int LauraSlimesNeeded = 8;
     public const int RonaldaSlimesNeeded = 15;
-    public const int CoffeeMaxCharges = 3;
+    /// <summary>Cargas máximas do café: 2 no começo, +1 por chefe do campus derrotado (como o frasco de Estus).</summary>
+    public static int CoffeeMaxCharges => 2 + (Data.golemDefeated ? 1 : 0) + (Data.queenBeeDefeated ? 1 : 0);
 
     private const string FileName = "progressData.json";
     private static ProgressData data;
@@ -135,17 +143,10 @@ public static class GameProgress
     {
         switch (boss)
         {
-            case BossId.QueenBee:
-                Data.queenBeeDefeated = true;
-                Data.hasHoneyCrown = true;
-                break;
-            case BossId.Golem:
-                Data.golemDefeated = true;
-                Data.hasGolemCore = true;
-                break;
+            case BossId.QueenBee: Data.queenBeeDefeated = true; break;
+            case BossId.Golem: Data.golemDefeated = true; break;
             case BossId.Director:
                 Data.directorDefeated = true;
-                Data.hasDragonSkull = true;
                 Data.gameFinished = true;
                 break;
         }
@@ -175,15 +176,23 @@ public static class GameProgress
         return boss.ToString();
     }
 
-    public static string BossRewardName(BossId boss)
+    public static KeyItem BossReward(BossId boss)
     {
         switch (boss)
         {
-            case BossId.QueenBee: return "Coroa de Favos (cura ao derrotar inimigos)";
-            case BossId.Golem: return "Núcleo do Golem (empurra pedras)";
-            case BossId.Director: return "Crânio de Dragão";
+            case BossId.QueenBee: return KeyItem.HoneyCrown;
+            case BossId.Golem: return KeyItem.GolemCore;
+            default: return KeyItem.DragonSkull;
         }
-        return "";
+    }
+
+    public static void SetCheckpoint(string scene, Vector3 position)
+    {
+        Data.hasCheckpoint = true;
+        Data.checkpointScene = scene;
+        Data.checkpointX = position.x;
+        Data.checkpointY = position.y;
+        Save();
     }
 
     /// <summary>Texto do objetivo principal, mostrado no HUD (TCC 3.4.18).</summary>
@@ -228,8 +237,6 @@ public static class GameProgress
             s += $"Extra: gosmas para a Ronalda ({d.ronaldaSlimeKills}/{RonaldaSlimesNeeded})\n";
         else if (d.ronaldaQuest == QuestState.ReadyToTurnIn)
             s += "Extra: entregue as gosmas para a Ronalda\n";
-        if (d.hasCoffee)
-            s += $"Café: {d.coffeeCharges}/{CoffeeMaxCharges}  [{GamepadSupport.UseItemKey}]";
         return s.TrimEnd('\n');
     }
 }

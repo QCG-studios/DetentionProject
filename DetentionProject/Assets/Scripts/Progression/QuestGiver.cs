@@ -5,7 +5,8 @@ public enum QuestNpc
 {
     Alice,
     Laura,
-    Ronalda
+    Ronalda,
+    Bruno
 }
 
 /// <summary>
@@ -27,6 +28,7 @@ public class QuestGiver : MonoBehaviour
             case QuestNpc.Alice: return Alice();
             case QuestNpc.Laura: return Laura();
             case QuestNpc.Ronalda: return Ronalda();
+            case QuestNpc.Bruno: return Bruno();
         }
         return false;
     }
@@ -112,7 +114,7 @@ public class QuestGiver : MonoBehaviour
                 "Você conseguiu! Boa!",
                 "Essas criaturas estão aparecendo desde que o diretor sumiu... e lá fora deve estar pior.",
                 "A Laura foi para o Campus Leste antes de tudo começar e ainda não voltou. Você podia ver se ela está bem?",
-                "Ah, e " + GamepadSupport.Prompt("X", "RT") + " solta uma bola de fogo, se a coisa apertar. Toma cuidado, tá?",
+                "Ah, e o Bruno, do Campus Oeste, disse que achou um amuleto esquisito por lá. Toma cuidado, tá?",
             }, () =>
             {
                 d.aliceStep = AliceStep.Done;
@@ -152,17 +154,15 @@ public class QuestGiver : MonoBehaviour
                 Say("Laura", new List<string>
                 {
                     "Você encontrou? Obrigada!",
-                    "Toma, leva meu copo de café. O santo suco dos estudantes!",
-                    $"Aperte {GamepadSupport.UseItemKey} para beber e recuperar vida. Ele tem {GameProgress.CoffeeMaxCharges} cargas e enche de novo quando você volta para a escola.",
-                    "Agora... o guardião da caverna fica no fundo dela. Boa sorte!",
+                    "Toma, leva minha caneca de café. O santo suco dos estudantes!",
+                    $"Aperte {GamepadSupport.UseItemKey} para tomar um gole e recuperar vida. Ela tem poucas cargas...",
+                    "...mas toda cafeteira que você achar por aí serve pra descansar e encher a caneca de novo.",
+                    "Agora... dizem que tem algo enorme dormindo no fundo daquela caverna. Boa sorte!",
                 }, () =>
                 {
                     d.lauraQuest = QuestState.Done;
                     d.hasCandyBag = false;
-                    d.hasCoffee = true;
-                    d.coffeeCharges = GameProgress.CoffeeMaxCharges;
-                    GameProgress.Save();
-                    GameUI.Instance.ShowMessage($"Você obteve: Caneca de Café ({GamepadSupport.UseItemKey} para curar)");
+                    KeyItems.Grant(KeyItem.Coffee);
                 });
                 return true;
 
@@ -203,9 +203,7 @@ public class QuestGiver : MonoBehaviour
                 }, () =>
                 {
                     d.ronaldaQuest = QuestState.Done;
-                    d.hasPudim = true;
-                    GameProgress.Save();
-                    GameUI.Instance.ShowMessage("Você obteve: Prato de Pudim (+20% de velocidade)");
+                    KeyItems.Grant(KeyItem.Pudim);
                 });
                 return true;
 
@@ -213,5 +211,28 @@ public class QuestGiver : MonoBehaviour
                 Say("Ronalda", new List<string> { "*Resmungos* ...estragou tudo..." });
                 return true;
         }
+    }
+
+    private bool Bruno()
+    {
+        ProgressData d = GameProgress.Data;
+        if (!d.hasAmulet)
+        {
+            Say("Bruno", new List<string>
+            {
+                "Só queria um pudim...",
+                "Hm? Você é o aluno novo que está enfrentando aquelas coisas?",
+                "Olha, achei isso jogado aqui no campus. Tem um nome gravado atrás: \"Laércio\".",
+                "Dizem que ele era um aluno piromante... sei lá. Fica com você, parece mais útil na sua mão.",
+            }, () =>
+            {
+                KeyItems.Grant(KeyItem.Amulet);
+                GameUI.Instance.ShowMessage($"Aperte {GamepadSupport.Prompt("X", "RT")} para lançar uma bola de fogo.", 3.5f);
+            });
+            return true;
+        }
+
+        Say("Bruno", new List<string> { d.hasPudim ? "Isso é... pudim? Que inveja." : "Só queria um pudim..." });
+        return true;
     }
 }

@@ -8,6 +8,11 @@ public class FireBall : MonoBehaviour
     public float lifetime = 5f;
     public float fadeDuration = 1f;
 
+    [Header("Curl noise (partículas e brilho)")]
+    public float particleNoiseStrength = 0.8f;
+    public float particleNoiseFrequency = 1.3f;
+    public float lightFlicker = 0.35f;
+
     private SpriteRenderer spriteRenderer;
     private Color originalColor;
     private ParticleSystem childParticleSystem;
@@ -24,16 +29,54 @@ public class FireBall : MonoBehaviour
             originalColor = spriteRenderer.color;
         }
 
+        ApplyCurlNoise();
+        if (childLight2D != null) baseLightIntensity = childLight2D.intensity;
         StartCoroutine(DestroyAfterLifetime());
+    }
+
+    private float baseLightIntensity;
+    private bool fading;
+    private Vector2 noiseSeed;
+
+    /// <summary>
+    /// O módulo Noise do ParticleSystem da Unity é curl noise: as partículas de fogo
+    /// passam a girar e se enrolar em vez de sair em linha reta.
+    /// </summary>
+    private void ApplyCurlNoise()
+    {
+        noiseSeed = new Vector2(Random.value * 100f, Random.value * 100f);
+        if (childParticleSystem == null) return;
+
+        var noise = childParticleSystem.noise;
+        noise.enabled = true;
+        noise.separateAxes = false;
+        noise.strength = particleNoiseStrength;
+        noise.frequency = particleNoiseFrequency;
+        noise.scrollSpeed = 1.2f;
+        noise.damping = true;
+        noise.octaveCount = 2;
+        noise.quality = ParticleSystemNoiseQuality.High;
+        noise.positionAmount = 1f;
+        noise.rotationAmount = 0.3f;
+        noise.sizeAmount = 0.15f;
+
+        // Emite durante o voo (antes parava logo no início)
+        if (!childParticleSystem.isPlaying) childParticleSystem.Play();
+    }
+
+    private void Update()
+    {
+        if (fading) return;
+        // Brilho e tamanho tremulam seguindo o mesmo campo de curl noise
+        Vector2 n = CurlNoise.Sample(noiseSeed + new Vector2(Time.time * 3f, Time.time * 1.7f));
+        if (childLight2D != null) childLight2D.intensity = baseLightIntensity * (1f + n.x * lightFlicker);
+        transform.localScale = Vector3.one * (1f + n.y * 0.06f);
     }
 
     IEnumerator DestroyAfterLifetime()
     {
-        if (childParticleSystem != null)
-        {
-            childParticleSystem.Stop();
-        }
         yield return new WaitForSeconds(lifetime - fadeDuration);
+        fading = true;
 
         if (spriteRenderer != null)
         {

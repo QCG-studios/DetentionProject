@@ -45,7 +45,8 @@ public class MainMenuManager : MonoBehaviour
 
     public void Continue()
     {
-        Loader.Load(Loader.Scene.FirstFloor);
+        // Volta para a última cafeteira em que descansou (Progression/ProgressionManager.cs)
+        ProgressionManager.ContinueGame();
     }
 
     public void newGame()

@@ -1,0 +1,255 @@
+using System.Collections;
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
+
+/// <summary>
+/// Cafeteira: ponto de descanso (como as fogueiras de Dark Souls).
+/// Descansar recupera toda a vida, enche a caneca de café e vira o ponto de retorno
+/// ao morrer e ao "Continuar". Criada pelo SceneRules em cada área.
+/// Sprite em pixel art gerado por código, com vapor animado por curl noise e luz quente.
+/// </summary>
+public class Cafeteria : MonoBehaviour
+{
+    public float interactRange = 1.4f;
+
+    private static Sprite machineSprite;
+    private static Sprite puffSprite;
+
+    private SpriteRenderer sr;
+    private TextMeshPro prompt;
+    private Light2D glow;
+    private Transform player;
+    private PlayerInputReader input;
+    private bool inRange;
+    private bool resting;
+    private float puffTimer;
+    private readonly List<(Transform t, SpriteRenderer r, float born, Vector2 seed)> puffs = new List<(Transform, SpriteRenderer, float, Vector2)>();
+
+    public static Cafeteria Place(Scene scene, Vector3 position)
+    {
+        GameObject go = new GameObject("Cafeteira");
+        go.transform.position = new Vector3(position.x, position.y, 0);
+        SceneManager.MoveGameObjectToScene(go, scene);
+        return go.AddComponent<Cafeteria>();
+    }
+
+    private void Awake()
+    {
+        sr = gameObject.AddComponent<SpriteRenderer>();
+        sr.sprite = GetMachineSprite();
+
+        // Mesma camada de desenho do player, ordenada pela altura (como o resto do cenário)
+        GameObject p = GameObject.FindGameObjectWithTag("Player");
+        SpriteRenderer psr = p != null ? p.GetComponent<SpriteRenderer>() : null;
+        if (psr != null)
+        {
+            sr.sortingLayerID = psr.sortingLayerID;
+            sr.sortingOrder = psr.sortingOrder;
+            sr.sharedMaterial = psr.sharedMaterial;
+        }
+
+        glow = gameObject.AddComponent<Light2D>();
+        glow.lightType = Light2D.LightType.Point;
+        glow.color = new Color(1f, 0.72f, 0.4f);
+        glow.intensity = 0.9f;
+        glow.pointLightOuterRadius = 2.6f;
+        glow.pointLightInnerRadius = 0.3f;
+
+        GameObject text = new GameObject("Prompt");
+        text.transform.SetParent(transform, false);
+        text.transform.localPosition = new Vector3(0, 1.9f, 0);
+        prompt = text.AddComponent<TextMeshPro>();
+        TMP_FontAsset font = Resources.Load<TMP_FontAsset>("Menu/quadriana SDF 1");
+        if (font != null) prompt.font = font;
+        prompt.fontSize = 3.2f;
+        prompt.alignment = TextAlignmentOptions.Center;
+        prompt.rectTransform.sizeDelta = new Vector2(6, 1);
+        prompt.color = new Color(1f, 0.9f, 0.7f);
+        prompt.sortingOrder = 500;
+        prompt.gameObject.SetActive(false);
+    }
+
+    private void Update()
+    {
+        UpdateSteam();
+        if (glow != null) glow.intensity = 0.85f + CurlNoise.Sample(Time.time * 1.3f, 4.2f).x * 0.15f;
+
+        if (player == null || !player.gameObject.activeInHierarchy)
+        {
+            GameObject p = GameObject.FindGameObjectWithTag("Player");
+            player = p != null ? p.transform : null;
+            SetInput(p != null && p.GetComponent<PlayerLife>() != null ? p.GetComponent<PlayerLife>().input : null);
+        }
+        if (player == null) return;
+
+        bool near = !resting && Vector2.Distance(player.position, transform.position) <= interactRange;
+        if (near != inRange)
+        {
+            inRange = near;
+            prompt.gameObject.SetActive(near);
+        }
+        if (inRange) prompt.text = $"[{GamepadSupport.InteractKey}] Descansar";
+    }
+
+    private void SetInput(PlayerInputReader newInput)
+    {
+        if (input == newInput) return;
+        if (input != null) input.InteractEvent -= OnInteract;
+        input = newInput;
+        if (input != null) input.InteractEvent += OnInteract;
+    }
+
+    private void OnDestroy()
+    {
+        if (input != null) input.InteractEvent -= OnInteract;
+    }
+
+    private void OnInteract()
+    {
+        if (!inRange || resting || GameUI.IsAnyModalOpen) return;
+        StartCoroutine(Rest());
+    }
+
+    private IEnumerator Rest()
+    {
+        resting = true;
+        prompt.gameObject.SetActive(false);
+        PlayerInputReader playerInput = input;
+        if (playerInput != null) playerInput.DisablePlayerAction();
+
+        ProgressionAssets assets = ProgressionAssets.Instance;
+        if (assets != null && assets.restSound != null)
+            AudioSource.PlayClipAtPoint(assets.restSound, Camera.main != null ? Camera.main.transform.position : transform.position, 0.8f);
+
+        yield return GameUI.Instance.FadeTo(1f, 0.6f);
+
+        PlayerLife life = player != null ? player.GetComponent<PlayerLife>() : null;
+        if (life != null) life.Heal(life.MaxHealth);
+        PlayerItems.RefillCoffee();
+        Vector3 spot = transform.position + Vector3.down * 1.1f;
+        GameProgress.SetCheckpoint(gameObject.scene.name, spot);
+        if (player != null)
+        {
+            player.position = new Vector3(spot.x, spot.y, player.position.z);
+            Rigidbody2D rb = player.GetComponent<Rigidbody2D>();
+            if (rb != null) rb.position = spot;
+        }
+
+        yield return new WaitForSecondsRealtime(0.5f);
+        yield return GameUI.Instance.FadeTo(0f, 0.6f);
+
+        GameUI.Instance.PulseCoffee();
+        GameUI.Instance.ShowMessage(GameProgress.Data.hasCoffee
+            ? "Você descansou. A caneca de café está cheia."
+            : "Você descansou e recuperou as energias.", 2.5f);
+        if (playerInput != null) playerInput.EnablePlayerAction();
+        resting = false;
+    }
+
+    // ------------------------------------------------------------------ vapor
+    private void UpdateSteam()
+    {
+        puffTimer -= Time.deltaTime;
+        if (puffTimer <= 0f)
+        {
+            puffTimer = 0.28f;
+            GameObject puff = new GameObject("Steam");
+            puff.transform.SetParent(transform, false);
+            puff.transform.localPosition = new Vector3(0.12f, 0.55f, 0);
+            SpriteRenderer r = puff.AddComponent<SpriteRenderer>();
+            r.sprite = GetPuffSprite();
+            r.sortingLayerID = sr.sortingLayerID;
+            r.sortingOrder = sr.sortingOrder + 1;
+            r.sharedMaterial = sr.sharedMaterial;
+            puffs.Add((puff.transform, r, Time.time, new Vector2(Random.value * 50f, Random.value * 50f)));
+        }
+
+        for (int i = puffs.Count - 1; i >= 0; i--)
+        {
+            var p = puffs[i];
+            float age = Time.time - p.born;
+            if (age > 1.6f || p.t == null)
+            {
+                if (p.t != null) Destroy(p.t.gameObject);
+                puffs.RemoveAt(i);
+                continue;
+            }
+            // Sobe e se enrola seguindo o curl noise
+            Vector2 curl = CurlNoise.Sample(p.seed + new Vector2(age * 1.5f, age));
+            p.t.localPosition += (Vector3)(new Vector2(curl.x * 0.25f, 0.55f + curl.y * 0.1f) * Time.deltaTime);
+            float k = age / 1.6f;
+            p.t.localScale = Vector3.one * Mathf.Lerp(0.6f, 1.6f, k);
+            p.r.color = new Color(1, 1, 1, Mathf.Lerp(0.55f, 0f, k));
+        }
+    }
+
+    // ------------------------------------------------------------- pixel art
+    private static Sprite GetPuffSprite()
+    {
+        if (puffSprite != null) return puffSprite;
+        Texture2D tex = new Texture2D(4, 4) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+        Color w = Color.white, c = new Color(1, 1, 1, 0);
+        tex.SetPixels(new[] { c, w, w, c, w, w, w, w, w, w, w, w, c, w, w, c });
+        tex.Apply();
+        puffSprite = Sprite.Create(tex, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f), 32f);
+        return puffSprite;
+    }
+
+    /// <summary>Cafeteira 16x24 desenhada pixel a pixel (paleta escura com detalhes quentes).</summary>
+    private static Sprite GetMachineSprite()
+    {
+        if (machineSprite != null) return machineSprite;
+        string[] art =
+        {
+            // linha de cima primeiro (24 linhas x 16 colunas)
+            "................",
+            "...OOOOOOOOOO...",
+            "..OhhhhhhhhhhO..",
+            "..OhBBBBBBBBhO..",
+            "..OBBBBBBBBBBO..",
+            "..OBBrBBBBgBBO..",
+            "..OBBBBBBBBBBO..",
+            "..OOOOOOOOOOOO..",
+            "...OBBBOOBBBO...",
+            "...OBBBOsOBBO...",
+            "...OBBO...OBO...",
+            "...OBO.GGGG.O...",
+            "...OBOGgggGGO...",
+            "...OBOGccccGO...",
+            "...OBOGccccGO...",
+            "...OBOGccccGO...",
+            "...OBOGGGGGGO...",
+            "..OOOOOOOOOOOO..",
+            "..OhhhhhhhhhhO..",
+            "..OBBBBBBBBBBO..",
+            "..OBBBBBBBBBBO..",
+            "..OOOOOOOOOOOO..",
+            "...OO......OO...",
+            "................",
+        };
+        var palette = new Dictionary<char, Color>
+        {
+            { '.', new Color(0, 0, 0, 0) },
+            { 'O', new Color(0.09f, 0.07f, 0.09f) },   // contorno
+            { 'B', new Color(0.32f, 0.29f, 0.33f) },   // corpo
+            { 'h', new Color(0.52f, 0.48f, 0.52f) },   // brilho do metal
+            { 'r', new Color(0.95f, 0.25f, 0.2f) },    // luz vermelha
+            { 'g', new Color(0.55f, 0.95f, 0.5f) },    // luz verde / reflexo do vidro
+            { 's', new Color(0.75f, 0.72f, 0.7f) },    // bico
+            { 'G', new Color(0.62f, 0.78f, 0.85f) },   // jarra de vidro
+            { 'c', new Color(0.42f, 0.24f, 0.12f) },   // café
+        };
+        const int w = 16, h = 24;
+        Texture2D tex = new Texture2D(w, h) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                tex.SetPixel(x, h - 1 - y, palette.TryGetValue(art[y][x], out Color col) ? col : Color.magenta);
+        tex.Apply();
+        // pivô na base (como os outros objetos do cenário); 16 px por unidade
+        machineSprite = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.05f), 16f);
+        return machineSprite;
+    }
+}

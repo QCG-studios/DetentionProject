@@ -25,6 +25,7 @@ public class ProgressionManager : MonoBehaviour
     private string previousScene;
     private string currentScene;
     private bool reviving;
+    private bool toCheckpoint;
     private readonly Dictionary<string, Vector3> arrivalPositions = new Dictionary<string, Vector3>();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -67,11 +68,31 @@ public class ProgressionManager : MonoBehaviour
         Instance.reviving = true;
         Instance.pendingSpawn = -1;
 
+        // Volta para a última cafeteira em que descansou (se houver)
+        if (Instance.TryLoadCheckpoint()) return;
+
         Scene scene = SceneManager.GetActiveScene();
         if (System.Enum.TryParse(scene.name, out Loader.Scene target))
             Loader.Load(target);
         else
             SceneManager.LoadScene(scene.name);
+    }
+
+    /// <summary>Botão "Continuar": volta para a última cafeteira (ou para a escola).</summary>
+    public static void ContinueGame()
+    {
+        if (Instance != null && Instance.TryLoadCheckpoint()) return;
+        Loader.Load(Loader.Scene.FirstFloor);
+    }
+
+    private bool TryLoadCheckpoint()
+    {
+        ProgressData d = GameProgress.Data;
+        if (!d.hasCheckpoint || string.IsNullOrEmpty(d.checkpointScene)) return false;
+        if (!System.Enum.TryParse(d.checkpointScene, out Loader.Scene target)) return false;
+        toCheckpoint = true;
+        Loader.Load(target);
+        return true;
     }
 
     /// <summary>Chamado ao iniciar um jogo novo.</summary>
@@ -108,6 +129,8 @@ public class ProgressionManager : MonoBehaviour
         GameUI.Instance.CancelDialogue();
         RemoveDuplicates(scene, "SoundManager");
         GameObject player = RemoveDuplicates(scene, "Player");
+        if (player == null) player = SpawnMissingPlayer(scene);
+        EnsureSoundManager(scene);
 
         if (player != null)
         {
@@ -129,6 +152,7 @@ public class ProgressionManager : MonoBehaviour
             }
         }
         reviving = false;
+        toCheckpoint = false;
         pendingSpawn = -1;
 
         SceneRules.Apply(scene);
@@ -140,6 +164,15 @@ public class ProgressionManager : MonoBehaviour
     private void PlacePlayer(GameObject player, Scene scene)
     {
         bool sameSceneReload = previousScene == scene.name;
+
+        ProgressData d = GameProgress.Data;
+        if (toCheckpoint && d.hasCheckpoint && d.checkpointScene == scene.name)
+        {
+            Vector3 cp = new Vector3(d.checkpointX, d.checkpointY, 0);
+            MovePlayer(player, cp);
+            arrivalPositions[scene.name] = cp;
+            return;
+        }
 
         if (reviving && arrivalPositions.TryGetValue(scene.name, out Vector3 arrival))
         {
@@ -162,6 +195,32 @@ public class ProgressionManager : MonoBehaviour
 
         if (!sameSceneReload || !arrivalPositions.ContainsKey(scene.name))
             arrivalPositions[scene.name] = player.transform.position;
+    }
+
+    /// <summary>
+    /// Só a escola cria o player sozinha (MapInitialize). Ao continuar/reaparecer em outra
+    /// área, o player é criado aqui.
+    /// </summary>
+    private static GameObject SpawnMissingPlayer(Scene scene)
+    {
+        ProgressionAssets assets = ProgressionAssets.Instance;
+        if (assets == null || assets.playerPrefab == null) return null;
+        GameObject spawn = FindSpawn(scene, "SpawnPoint1");
+        Vector3 pos = spawn != null ? spawn.transform.position : Vector3.zero;
+        GameObject player = Instantiate(assets.playerPrefab, pos, Quaternion.identity);
+        player.name = assets.playerPrefab.name;
+        DontDestroyOnLoad(player);
+        return player;
+    }
+
+    private static void EnsureSoundManager(Scene scene)
+    {
+        if (GameObject.FindGameObjectWithTag("SoundManager") != null) return;
+        ProgressionAssets assets = ProgressionAssets.Instance;
+        if (assets == null || assets.soundManagerPrefab == null) return;
+        GameObject sm = Instantiate(assets.soundManagerPrefab);
+        sm.name = assets.soundManagerPrefab.name;
+        DontDestroyOnLoad(sm);
     }
 
     private static void MovePlayer(GameObject player, Vector3 position)

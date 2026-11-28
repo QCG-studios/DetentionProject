@@ -26,6 +26,7 @@ public static class SceneRules
             case nameof(Loader.Scene.FirstFloor):
                 AddQuestGiver(scene, "Alice", QuestNpc.Alice);
                 QuestSlimes.Spawn(); // se o player saiu no meio da missão, os slimes voltam
+                PlaceCafeteriaNear(scene, FindQuestNpc(QuestNpc.Alice), new Vector2(-2.6f, 0.4f));
                 foreach (ProgressLock l in LockTransitions(scene, "",
                     new[] { Loader.Scene.EastCampus, Loader.Scene.WestCampus }, ProgressRequirement.AliceQuestDone))
                 {
@@ -33,22 +34,30 @@ public static class SceneRules
                         ? "A Alice quer falar com você antes de você sair."
                         : "Está perigoso lá fora...\nMelhor não sair da escola por enquanto.";
                 }
-                PlayerItems.RefillCoffee();
                 break;
 
             case nameof(Loader.Scene.SchoolInteriors):
                 LockStairsToDungeon(scene);
                 DirectorOffice.Ransack(scene);
                 SpawnSword(scene);
-                PlayerItems.RefillCoffee();
                 break;
 
             case nameof(Loader.Scene.EastCampus):
                 GameObject laura = AddQuestGiver(scene, "Laura", QuestNpc.Laura);
                 SpawnRonalda(scene, laura);
+                PlaceCafeteriaNear(scene, laura, new Vector2(-2.6f, 0f));
+                break;
+
+            case nameof(Loader.Scene.PinkForest):
+                PlaceCafeteriaNear(scene, FindSpawnPoint(scene, 2), new Vector2(1.8f, 0f)); // perto da entrada da arena da Rainha
+                break;
+
+            case nameof(Loader.Scene.UndergroundDungeon):
+                PlaceCafeteriaNear(scene, FindSpawnPoint(scene, 1), new Vector2(1.8f, 0f)); // logo depois da escada
                 break;
 
             case nameof(Loader.Scene.Cave):
+                PlaceCafeteriaNear(scene, FindSpawnPoint(scene, 1), new Vector2(1.8f, 0f));
                 LockTransitions(scene, "Algo enorme ronca lá dentro...\nMelhor não ir sem algo para se curar. A Laura, no Campus Leste, precisava de ajuda.",
                     new[] { Loader.Scene.GolemBattle }, ProgressRequirement.LauraQuestDone);
                 LockTransitions(scene, RocksMessage,
@@ -56,6 +65,7 @@ public static class SceneRules
                 break;
 
             case nameof(Loader.Scene.WestCampus):
+                PlaceCafeteriaNear(scene, AddQuestGiver(scene, "Bruno", QuestNpc.Bruno), new Vector2(2.6f, 0f));
                 LockTransitions(scene, RocksMessage,
                     new[] { Loader.Scene.PinkForest }, ProgressRequirement.GolemCore);
                 break;
@@ -97,6 +107,36 @@ public static class SceneRules
             BossController controller = boss.AddComponent<BossController>();
             controller.Configure(id, aggro, moveRadius, maxMinions);
         }
+    }
+
+    /// <summary>Coloca uma cafeteira (ponto de descanso) perto de um objeto de referência.</summary>
+    private static void PlaceCafeteriaNear(Scene scene, GameObject anchor, Vector2 offset)
+    {
+        if (anchor == null) return;
+        Vector3 pos = anchor.transform.position + (Vector3)offset;
+        pos.z = 0;
+        // Encaixa no chão andável quando a cena tem NavMesh
+        if (UnityEngine.AI.NavMesh.SamplePosition(pos, out UnityEngine.AI.NavMeshHit hit, 2f, UnityEngine.AI.NavMesh.AllAreas))
+            pos = new Vector3(hit.position.x, hit.position.y, 0);
+        Cafeteria.Place(scene, pos);
+    }
+
+    private static GameObject FindQuestNpc(QuestNpc npc)
+    {
+        foreach (QuestGiver g in Object.FindObjectsOfType<QuestGiver>())
+            if (g.npc == npc) return g.gameObject;
+        return null;
+    }
+
+    private static GameObject FindSpawnPoint(Scene scene, int index)
+    {
+        try
+        {
+            foreach (GameObject go in GameObject.FindGameObjectsWithTag("SpawnPoint" + index))
+                if (go.scene == scene) return go;
+        }
+        catch (UnityException) { }
+        return null;
     }
 
     private static GameObject AddQuestGiver(Scene scene, string npcNameContains, QuestNpc npc)
