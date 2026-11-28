@@ -152,6 +152,27 @@ public class AutoTest : MonoBehaviour
         yield return Shot("selecao_direita");
         InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
         yield return Wait(0.5f);
+        // Volta para o menu (Esc) duas vezes: nada da seleção pode sobrar na tela
+        for (int round = 1; round <= 2; round++)
+        {
+            yield return Press(Key.Escape);
+            t = 0;
+            while (SceneManager.GetActiveScene().name != "MainMenu" && t < 20f) { t += Time.unscaledDeltaTime; yield return null; }
+            yield return Wait(1.5f);
+            int leftovers = 0;
+            foreach (RectTransform rt in FindObjectsOfType<RectTransform>())
+                if (rt.name.Contains("(cartão)") || rt.name == "Seta" || rt.name.EndsWith("_spr")) leftovers++;
+            Log($"Volta {round} ao menu: cena={SceneManager.GetActiveScene().name} sobras da seleção={leftovers}");
+            yield return Shot("menu_depois_de_voltar_" + round);
+            if (round == 1)
+            {
+                Loader.Load(Loader.Scene.PlayerSelection);
+                t = 0;
+                while (SceneManager.GetActiveScene().name != "PlayerSelection" && t < 20f) { t += Time.unscaledDeltaTime; yield return null; }
+                yield return Wait(1.2f);
+                yield return Shot("selecao_de_novo");
+            }
+        }
         Log($"Menus: erros={errors}");
         Application.Quit();
     }

@@ -44,8 +44,14 @@ public class SelectionsManager : MonoBehaviour
 
     private void Start()
     {
-        Canvas canvas = GetComponentInParent<Canvas>();
-        if (canvas == null) canvas = FindObjectOfType<Canvas>();
+        // Canvas desta cena (o dos desenhos dos personagens). Não pode ser "qualquer Canvas":
+        // o do HUD (GameUI) sobrevive à troca de cena, e tudo criado nele aparecia no menu ao voltar.
+        Image andreSprite = FindSprite("Andr"), sofiaSprite = FindSprite("Sofia");
+        Canvas canvas = andreSprite != null ? andreSprite.canvas.rootCanvas : null;
+        if (canvas == null)
+            foreach (Canvas c in FindObjectsOfType<Canvas>())
+                if (c.gameObject.scene == gameObject.scene && c.isRootCanvas) { canvas = c; break; }
+        if (canvas == null) { enabled = false; return; }
         RectTransform canvasRt = canvas.transform as RectTransform;
 
         // Os painéis antigos (brilho roxo deslizando) dão lugar aos cartões
@@ -58,8 +64,8 @@ public class SelectionsManager : MonoBehaviour
             if (glow != null) glow.enabled = false;
         }
 
-        andre = BuildCard(canvasRt, FindSprite("Andr"), "André", "Andre", -380f);
-        sofia = BuildCard(canvasRt, FindSprite("Sofia"), "Sofia", "Sofia", 380f);
+        andre = BuildCard(canvasRt, andreSprite, "André", "Andre", -380f);
+        sofia = BuildCard(canvasRt, sofiaSprite, "Sofia", "Sofia", 380f);
 
         TextMeshProUGUI title = Text(canvasRt, "Escolha seu personagem", 64, Highlight);
         Place(title.rectTransform, new Vector2(0, 360), new Vector2(1400, 100));
@@ -98,7 +104,7 @@ public class SelectionsManager : MonoBehaviour
     private Image FindSprite(string nameStart)
     {
         foreach (Image img in FindObjectsOfType<Image>(true))
-            if (img.name.StartsWith(nameStart) && img.name.EndsWith("_spr")) return img;
+            if (img.gameObject.scene == gameObject.scene && img.name.StartsWith(nameStart) && img.name.EndsWith("_spr")) return img;
         return null;
     }
 
