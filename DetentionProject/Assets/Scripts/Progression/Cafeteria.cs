@@ -67,7 +67,14 @@ public class Cafeteria : MonoBehaviour
                 Vector3Int c = new Vector3Int(start.x + dx, start.y + dy, start.z);
                 if (!IsFloor(maps, c) || !IsFloor(maps, c + Vector3Int.down)) continue;
                 if (!IsAreaClear(grid, c)) continue;
-                bool againstWall = IsSolid(maps, c + Vector3Int.up);
+                // Não fica na frente de móveis/objetos (estantes, armários...): a cafeteira tem 1,5 tile de altura
+                // Móveis altos ficam ancorados na linha de cima e ocupam as colunas vizinhas: deixa uma coluna livre de cada lado
+                bool nearObject = false;
+                for (int ox = -1; ox <= 1 && !nearObject; ox++)
+                    for (int oy = 0; oy <= 2 && !nearObject; oy++)
+                        if (HasObject(maps, c + new Vector3Int(ox, oy, 0))) nearObject = true;
+                if (nearObject) continue;
+                bool againstWall = IsWall(maps, c + Vector3Int.up);
                 float score = dx * dx + dy * dy + (againstWall ? 0f : 60f);
                 if (score < bestScore) { bestScore = score; best = c; }
             }
@@ -76,10 +83,21 @@ public class Cafeteria : MonoBehaviour
         return new Vector3(center.x, center.y - cell.y * 0.5f, 0); // base da célula (pivô do sprite na base)
     }
 
-    private static bool IsSolid(Tilemap[] maps, Vector3Int c)
+    private static bool IsWallMap(Tilemap map) => map.name.ToLower().Contains("wall");
+
+    /// <summary>Parede de verdade (tilemaps "wall"/"wallframe"), não móveis.</summary>
+    private static bool IsWall(Tilemap[] maps, Vector3Int c)
     {
         foreach (Tilemap map in maps)
-            if (map.GetComponent<TilemapCollider2D>() != null && map.HasTile(c)) return true;
+            if (IsWallMap(map) && map.HasTile(c)) return true;
+        return false;
+    }
+
+    /// <summary>Objeto sólido que não é parede (estantes, mesas, cadeiras...).</summary>
+    private static bool HasObject(Tilemap[] maps, Vector3Int c)
+    {
+        foreach (Tilemap map in maps)
+            if (!IsWallMap(map) && map.GetComponent<TilemapCollider2D>() != null && map.HasTile(c)) return true;
         return false;
     }
 
@@ -138,7 +156,9 @@ public class Cafeteria : MonoBehaviour
         prompt.alignment = TextAlignmentOptions.Center;
         prompt.rectTransform.sizeDelta = new Vector2(6, 1);
         prompt.color = new Color(1f, 0.9f, 0.7f);
-        prompt.sortingOrder = 500;
+        // Mesma camada de desenho da cafeteira, acima de tudo nela (senão a parede cobre o texto)
+        prompt.renderer.sortingLayerID = sr.sortingLayerID;
+        prompt.renderer.sortingOrder = sr.sortingOrder + 100;
         prompt.gameObject.SetActive(false);
     }
 

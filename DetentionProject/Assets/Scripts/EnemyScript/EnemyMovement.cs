@@ -21,8 +21,23 @@ public abstract class EnemyMovement : MonoBehaviour
         agent.updateUpAxis = false;
     }
 
+    /// <summary>
+    /// Cenas sem NavMesh (ex.: corredor da escola): em vez de chamar SetDestination
+    /// (erro a cada frame e inimigo parado), passa a perseguir o player em linha reta.
+    /// </summary>
+    protected bool EnsureNavMesh()
+    {
+        if (agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh) return true;
+        if (agent != null && !agent.isActiveAndEnabled) return false; // desligado de propósito (ex.: animação de surgir)
+        if (GetComponent<SimpleChase>() == null) gameObject.AddComponent<SimpleChase>();
+        if (agent != null) agent.enabled = false;
+        enabled = false;
+        return false;
+    }
+
     protected void Update()
     {
+        if (!EnsureNavMesh()) return;
         DetectPlayer();
 
         if (isTargetDefined)

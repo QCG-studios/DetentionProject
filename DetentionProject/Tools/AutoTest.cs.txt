@@ -23,15 +23,19 @@ public class AutoTest : MonoBehaviour
         {
             if (args[i] == "-autotest")
             {
+                pendingDir = args[i + 1];
                 GameObject go = new GameObject("[AutoTest]");
                 DontDestroyOnLoad(go);
-                go.AddComponent<AutoTest>().outDir = args[i + 1];
+                go.AddComponent<AutoTest>();
             }
         }
     }
 
+    private static string pendingDir;
+
     private void Awake()
     {
+        outDir = pendingDir;
         Application.runInBackground = true;
         Directory.CreateDirectory(outDir);
         Application.logMessageReceived += (msg, stack, type) =>
@@ -78,6 +82,13 @@ public class AutoTest : MonoBehaviour
     }
 
     private GameObject Player => GameObject.FindGameObjectWithTag("Player");
+
+    // O teste bate devagar nos inimigos; cura o player para ele não morrer no meio
+    private void HealPlayer()
+    {
+        PlayerLife pl = Player != null ? Player.GetComponent<PlayerLife>() : null;
+        if (pl != null && !pl.IsDead) pl.Heal(10);
+    }
 
     private void Teleport(Vector3 pos)
     {
@@ -180,8 +191,12 @@ public class AutoTest : MonoBehaviour
         yield return Shot("sala_diretor_revirada");
         GameObject sword = FindByName("DirectorSword");
         Log("Espada na sala: " + (sword != null));
-        if (sword != null) Teleport(sword.transform.position);
-        yield return Wait(1f);
+        for (int i = 0; i < 30 && sword != null && !GameProgress.HasSword; i++)
+        {
+            Teleport(sword.transform.position);
+            if (GameUI.Instance.IsDialogueOpen) yield return Press(Key.E);
+            yield return Wait(0.5f);
+        }
         Log("Pegou a espada: " + GameProgress.HasSword);
         yield return Shot("espada_pega");
 
@@ -198,15 +213,41 @@ public class AutoTest : MonoBehaviour
         yield return Shot("slimes_surgindo");
         yield return Wait(1.5f);
         yield return Shot("slimes");
+        {
+            var bf0 = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var hp0 = typeof(EnemyLife).GetField("currentHealth", bf0);
+            QuestSlimeMarker one = FindObjectOfType<QuestSlimeMarker>();
+            EnemyLife l0 = one != null ? one.GetComponent<EnemyLife>() : null;
+            if (l0 != null)
+            {
+                object before = hp0.GetValue(l0);
+                l0.TakeDamage(1, Vector2.zero);
+                object after = hp0.GetValue(l0);
+                yield return Wait(1.2f);
+                Log($"golpe unico no slime {l0.name} id={l0.GetInstanceID()}: {before} -> {after} -> (1,2s) {(l0 != null ? hp0.GetValue(l0) : "destruido")}");
+            }
+        }
         QuestSlimeMarker[] slimes = FindObjectsOfType<QuestSlimeMarker>();
         Log("Slimes da Alice: " + slimes.Length);
+        var hpField = typeof(EnemyLife).GetField("currentHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         foreach (QuestSlimeMarker s in slimes)
         {
+            if (s == null) continue;
             EnemyLife life = s.GetComponent<EnemyLife>();
-            for (int i = 0; i < 20 && life != null; i++) { life.TakeDamage(1, Vector2.zero); yield return Wait(0.45f); }
+            if (life == null) life = s.GetComponentInChildren<EnemyLife>();
+            var bf = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            Log($"slime {s.name}: EnemyLife={(life != null ? life.GetType().Name : "null")} vida={(life != null ? hpField.GetValue(life) : "-")} timeScale={Time.timeScale} canTake={(life != null ? typeof(EnemyLife).GetField("canTakeDamage", bf).GetValue(life) : "-")} flashing={(life != null ? typeof(EnemyLife).GetField("isFlashing", bf).GetValue(life) : "-")} enabled={(life != null && life.isActiveAndEnabled)}");
+            for (int i = 0; i < 25 && life != null; i++) { life.TakeDamage(1, Vector2.zero); HealPlayer(); yield return Wait(0.8f); }
+        }
+        foreach (QuestSlimeMarker s in FindObjectsOfType<QuestSlimeMarker>())
+        {
+            EnemyLife life = s.GetComponentInChildren<EnemyLife>();
+            Log($"depois: slime {s.name} vida={(life != null ? hpField.GetValue(life) : "-")}");
         }
         yield return Wait(1f);
         Log("aliceStep depois dos slimes = " + GameProgress.Data.aliceStep);
+        if (alice != null) Teleport(alice.transform.position + new Vector3(0, -1.3f, 0));
+        yield return Wait(0.5f);
         yield return Press(Key.E);
         yield return Wait(0.4f);
         yield return AdvanceDialogue();
@@ -283,11 +324,19 @@ public class AutoTest : MonoBehaviour
         yield return Wait(4f);
         yield return Shot("chefe_rainha");
         BossLife boss = queen != null ? queen.GetComponent<BossLife>() : null;
-        Log("BossLife na rainha: " + (boss != null));
-        for (int i = 0; i < 25 && boss != null && !boss.IsDead; i++) { boss.TakeDamage(1, Vector2.zero); yield return Wait(0.45f); }
+        if (boss != null)
+        {
+            var hpb = typeof(EnemyLife).GetField("currentHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            object b0 = hpb.GetValue(boss);
+            boss.TakeDamage(1, Vector2.zero);
+            Log($"golpe unico na Rainha: {b0} -> {hpb.GetValue(boss)} invulneravel={queen.GetComponent<BossController>().IsInvulnerable} ativa={queen.activeInHierarchy} morta={boss.IsDead}");
+        }
+        Log("BossLife na rainha: " + (boss != null) + " luta começou: " + (queen != null && queen.GetComponent<BossController>() != null && queen.GetComponent<BossController>().FightStarted));
+        for (int i = 0; i < 22 && boss != null && !boss.IsDead; i++) { boss.TakeDamage(1, Vector2.zero); HealPlayer(); yield return Wait(0.8f); }
         yield return Wait(2f);
+        if (boss != null) Log($"Rainha: vida={hpField.GetValue(boss)} timeScale={Time.timeScale} ativa={boss.gameObject.activeInHierarchy}");
         yield return Shot("chefe_fase2");
-        for (int i = 0; i < 40 && boss != null && !boss.IsDead; i++) { boss.TakeDamage(1, Vector2.zero); yield return Wait(0.45f); }
+        for (int i = 0; i < 40 && boss != null && !boss.IsDead; i++) { boss.TakeDamage(1, Vector2.zero); HealPlayer(); yield return Wait(0.8f); }
         yield return Wait(3f);
         yield return Shot("chefe_derrotado");
         Log("Rainha derrotada: " + GameProgress.Data.queenBeeDefeated + " coroa=" + GameProgress.Data.hasHoneyCrown);

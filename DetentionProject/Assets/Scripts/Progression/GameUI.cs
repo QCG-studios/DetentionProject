@@ -209,7 +209,7 @@ public class GameUI : MonoBehaviour
         // A moldura do sprite ocupa 178x96 px centrada 3,5 px acima do meio -> área útil 1112 x 600
         const float cy = 22f;
         TextMeshProUGUI title = Label("Title", panel, "Carteira", 52, TextAlignmentOptions.Center);
-        Place(title.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy + 245), new Vector2(1000, 70));
+        Place(title.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy + 250), new Vector2(1000, 64));
 
         Sprite slotFrame = CropSprite("Sprites/Hud/HudItem", new Rect(3, 3, 25, 24), 4);
         const float slotW = 150f, slotH = 144f, gap = 22f;
@@ -217,15 +217,15 @@ public class GameUI : MonoBehaviour
         for (int i = 0; i < KeyItems.Order.Length; i++)
         {
             int col = i % WalletColumns, row = i / WalletColumns;
-            Vector2 pos = new Vector2(-width / 2f + slotW / 2f + col * (slotW + gap), cy + 115 - row * (slotH + gap));
+            Vector2 pos = new Vector2(-width / 2f + slotW / 2f + col * (slotW + gap), cy + 135 - row * (slotH + gap));
             RectTransform s = Rect("Slot" + i, panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), pos, new Vector2(slotW, slotH));
             Image frame = AddImage(s.gameObject, Color.white);
             SetPixelSprite(frame, slotFrame, 6f);
             walletSlots.Add(frame);
 
             RectTransform iconRt = Rect("Icon", s, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
-            iconRt.offsetMin = new Vector2(28, 26);
-            iconRt.offsetMax = new Vector2(-28, -26);
+            iconRt.offsetMin = new Vector2(30, 30);
+            iconRt.offsetMax = new Vector2(-30, -30);
             Image icon = AddImage(iconRt.gameObject, Color.white);
             icon.preserveAspect = true;
             walletIcons.Add(icon);
@@ -233,14 +233,14 @@ public class GameUI : MonoBehaviour
 
         walletName = Label("Name", panel, "", 36, TextAlignmentOptions.Center);
         walletName.color = Highlight;
-        Place(walletName.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy - 150), new Vector2(1000, 46));
+        Place(walletName.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy - 134), new Vector2(1000, 44));
         Fit(walletName, 24, 36);
         walletText = Label("Text", panel, "", 26, TextAlignmentOptions.Top);
-        Place(walletText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy - 215), new Vector2(1000, 84));
+        Place(walletText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy - 192), new Vector2(1000, 62));
         Fit(walletText, 16, 26);
         walletHint = Label("Hint", panel, "", 20, TextAlignmentOptions.Center);
         walletHint.color = new Color(1, 1, 1, 0.6f);
-        Place(walletHint.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy - 272), new Vector2(1000, 26));
+        Place(walletHint.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy - 246), new Vector2(1000, 24));
 
         walletRoot.SetActive(false);
     }
@@ -676,6 +676,7 @@ public class GameUI : MonoBehaviour
         walletPlayerInput = FindPlayerInput();
         if (walletPlayerInput != null) walletPlayerInput.DisablePlayerAction();
         walletRoot.SetActive(true);
+        toastGroup.alpha = 0; // o aviso aparecia através do painel
         RefreshWallet();
         ProgressionAssets assets = ProgressionAssets.Instance;
         if (assets != null) PlayUiSound(assets.walletOpenSound, 0.6f);

@@ -11,6 +11,7 @@ public class SkullBehavior : EnemyMovement
     private bool isExploding = false;
     protected new void Update()
     {
+        if (!EnsureNavMesh()) return;
         DetectPlayer();
 
         if (isTargetDefined && !isExploding)

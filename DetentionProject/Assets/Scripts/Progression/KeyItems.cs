@@ -27,7 +27,7 @@ public static class KeyItems
         public string whereHint; // dica quando ainda não foi obtido (sem spoiler)
         public string spriteSheet;
         public string spriteName;
-        public Rect rawRect;     // para recortes que não estão fatiados na textura
+        public Rect rawRect;     // recorte justo do desenho (os sprites têm muita margem transparente)
     }
 
     public static readonly KeyItem[] Order =
@@ -40,28 +40,28 @@ public static class KeyItems
     {
         { KeyItem.Sword, new Info { name = "Espada", description = "Uma espada antiga, largada no chão da sala do diretor.",
             effect = "Permite atacar.", whereHint = "Alguém comentou sobre a sala do diretor...",
-            spriteSheet = "Sprites/Items/Weapons", spriteName = "Weapons_0" } },
+            spriteSheet = "Sprites/Items/Weapons", rawRect = new Rect(2, 70, 28, 4) } },
         { KeyItem.Coffee, new Info { name = "Caneca de Café", description = "O santo suco dos estudantes, te permite lutar mais um pouco quando as coisas ficam difíceis.",
             effect = "Recupera vida. As cargas voltam ao descansar numa cafeteira.", whereHint = "Talvez alguém no campus precise de ajuda.",
-            spriteSheet = "Sprites/Items/Items", spriteName = "Items_0" } },
+            spriteSheet = "Sprites/Items/Items", rawRect = new Rect(20, 162, 10, 11) } },
         { KeyItem.CandyBag, new Info { name = "Saco de Balas", description = "O saco de balas da Laura. Ainda tem umas balas grudadas de gosma.",
             effect = "Item de missão.", whereHint = "Algo se perdeu numa caverna...",
-            spriteSheet = "Sprites/Items/item_icons", rawRect = new Rect(48, 144, 16, 16) } },
+            spriteSheet = "Sprites/Items/item_icons", rawRect = new Rect(48, 145, 15, 14) } },
         { KeyItem.Pudim, new Info { name = "Prato de Pudim", description = "Uma sobremesa lendária.",
             effect = "Seu grande nível de açúcar aumenta permanentemente a velocidade.", whereHint = "Alguém está fazendo experimentos estranhos...",
-            spriteSheet = "Sprites/Items/Items", spriteName = "Items_1" } },
+            spriteSheet = "Sprites/Items/Items", rawRect = new Rect(65, 160, 16, 15) } },
         { KeyItem.Amulet, new Info { name = "Amuleto do Piromante", description = "Perdido por um aluno piromante chamado Laércio.",
             effect = "Desbloqueia a bola de fogo.", whereHint = "Alguém no campus oeste achou algo...",
-            spriteSheet = "Sprites/Items/Items", spriteName = "Items_8" } },
+            spriteSheet = "Sprites/Items/Items", rawRect = new Rect(113, 65, 16, 15) } },
         { KeyItem.GolemCore, new Info { name = "Núcleo do Golem", description = "Dizem que ao segurá-lo, o usuário sofre um forte aumento em sua força.",
             effect = "Permite empurrar pedras e liberar áreas antes inacessíveis.", whereHint = "Algo muito antigo dorme numa caverna.",
-            spriteSheet = "Sprites/Items/Items", spriteName = "Items_2" } },
+            spriteSheet = "Sprites/Items/Items", rawRect = new Rect(115, 163, 10, 10) } },
         { KeyItem.HoneyCrown, new Info { name = "Coroa de Favos", description = "Coroa uma vez usada por vossa majestade, ainda contém alguns feromônios.",
             effect = "Recupera vida a cada inimigo derrotado.", whereHint = "Um zumbido forte vem de uma floresta...",
-            spriteSheet = "Sprites/Items/Items", spriteName = "Items_7" } },
+            spriteSheet = "Sprites/Items/Items", rawRect = new Rect(58, 63, 28, 13) } },
         { KeyItem.DragonSkull, new Info { name = "Crânio de Dragão", description = "O portador emana um odor heroico.",
             effect = "Nenhum. Só glória.", whereHint = "???",
-            spriteSheet = "Sprites/Items/Items", spriteName = "Items_9" } },
+            spriteSheet = "Sprites/Items/Items", rawRect = new Rect(16, 15, 16, 18) } },
     };
 
     private static readonly Dictionary<KeyItem, Sprite> spriteCache = new Dictionary<KeyItem, Sprite>();

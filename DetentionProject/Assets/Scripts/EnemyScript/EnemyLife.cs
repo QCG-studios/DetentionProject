@@ -30,6 +30,7 @@ public class EnemyLife : MonoBehaviour, IDamageable
     protected bool canTakeDamage = true;
     private int lastSwordSwing = -1;
     private bool ignoreCooldown;
+    private float lastHitTime = -100f;
     protected bool isFlashing = false;
 
     protected SpriteRenderer _spriteRenderer;
@@ -79,10 +80,20 @@ public class EnemyLife : MonoBehaviour, IDamageable
     public virtual void TakeDamage(int amount, Vector2 knockbackDirection)
     {
         if (currentHealth <= 0) return;
+
+        // Se a rotina do flash foi interrompida (objeto desativado, StopAllCoroutines...),
+        // o inimigo ficava invencível para sempre. Libera depois do tempo normal.
+        if ((!canTakeDamage || isFlashing) && Time.time - lastHitTime > flashDuration + cooldownDuration + 0.25f)
+        {
+            canTakeDamage = true;
+            isFlashing = false;
+            _hitEffectCoroutine = null;
+        }
         if ((!canTakeDamage || isFlashing) && !ignoreCooldown) return;
+        lastHitTime = Time.time;
 
         currentHealth -= amount;
-        CinemachineShake.Instance.shakeCamera(6f, 0.2f);
+        if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(6f, 0.2f);
         HitStop.Trigger(0.05f);
 
         if (_hitEffectCoroutine == null)

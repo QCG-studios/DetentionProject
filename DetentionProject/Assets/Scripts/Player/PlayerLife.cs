@@ -66,7 +66,7 @@ public class PlayerLife : MonoBehaviour, IDamageable
 
         currentHealth -= damage;
         onPlayerHealthChanged.Raise(this, currentHealth);
-        CinemachineShake.Instance.shakeCamera(6f, .2f);
+        if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(6f, .2f);
         StartCoroutine(FlashEffect());
 
         if (Gamepad.current != null)
