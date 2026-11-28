@@ -188,6 +188,25 @@ public class AutoTest : MonoBehaviour
         if (name == "cafeteiras") yield return ScenarioCafeterias();
         if (name == "pausa") yield return ScenarioPause();
         if (name == "portas") yield return ScenarioDoors();
+        if (name == "fogo")
+        {
+            KeyItems.Grant(KeyItem.Amulet, false);
+            yield return LoadScene(Loader.Scene.WestCampus, 1);
+            EnemyLife dummy = null;
+            foreach (EnemyLife e in FindObjectsOfType<EnemyLife>()) if (dummy == null || e.name.Contains("Dummy")) dummy = e;
+            if (dummy != null)
+            {
+                Teleport(dummy.transform.position + new Vector3(-4f, 0, 0));
+                yield return Wait(1.2f);
+                // Câmera centrada no player: mira à direita da tela (onde está o boneco)
+                int swing0 = Sword.SwingId;
+                PlayerUltimate ult = Player.GetComponentInChildren<PlayerUltimate>();
+                ult.DemoCast(((Vector2)(dummy.transform.position - Player.transform.position)).normalized);
+                for (int i = 0; i < 6; i++) { yield return Wait(0.08f); yield return Shot("fogo_" + i); }
+                Log("Golpes de espada durante o teste (deveria ser 0): " + (Sword.SwingId - swing0));
+                Log("Bola de fogo lançada em " + dummy.name + " | impactos: " + GameObject.Find("BolaDeFogoImpacto(Clone)") + " " + GameObject.Find("BolaDeFogoImpacto"));
+            }
+        }
         if (name == "npcs")
         {
             yield return LoadScene(Loader.Scene.FirstFloor);
@@ -198,7 +217,22 @@ public class AutoTest : MonoBehaviour
             foreach (NpcNameLabel l in FindObjectsOfType<NpcNameLabel>()) Log("   nome: " + NpcNameLabel.DisplayName(l.name));
             yield return Shot("nomes_primeiro_andar_sem_cafe");
             GameObject mar = FindByName("Marcelo");
-            if (mar != null) { Teleport(mar.transform.position + new Vector3(0, -2f, 0)); yield return Wait(0.6f); yield return Shot("nome_marcelo"); }
+            if (mar != null) { Teleport(mar.transform.position + new Vector3(0, -2f, 0)); yield return Wait(0.6f); yield return Shot("nome_marcelo"); Log("Marcelo em " + mar.transform.position); }
+            if (al != null) Log("Alice em " + al.transform.position);
+            yield return LoadScene(Loader.Scene.SchoolInteriors);
+            GameObject gab = FindByName("Gabriela");
+            if (gab != null)
+            {
+                Teleport(gab.transform.position + new Vector3(0, -2f, 0));
+                yield return Wait(0.8f);
+                SpriteRenderer gsr = gab.GetComponent<SpriteRenderer>();
+                var frames = new HashSet<string>();
+                for (int f = 0; f < 60; f++) { frames.Add(gsr.sprite != null ? gsr.sprite.name : "null"); yield return null; }
+                Log($"Gabriela em {gab.transform.position} | quadros vistos: {string.Join(",", frames)} | ordem {gsr.sortingLayerName}#{gsr.sortingOrder}");
+                yield return Shot("gabriela_a");
+                yield return Wait(0.13f);
+                yield return Shot("gabriela_b");
+            }
             yield return LoadScene(Loader.Scene.EastCampus, 1);
             QuestGiver la = null;
             foreach (QuestGiver g in FindObjectsOfType<QuestGiver>()) if (g.npc == QuestNpc.Laura) la = g;

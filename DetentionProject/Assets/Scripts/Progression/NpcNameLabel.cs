@@ -52,11 +52,10 @@ public class NpcNameLabel : MonoBehaviour
         label.outlineWidth = 0.25f;
         label.outlineColor = new Color32(20, 12, 30, 255);
         label.rectTransform.sizeDelta = new Vector2(6f, 0.8f);
-        if (npcSprite != null)
-        {
-            label.renderer.sortingLayerID = npcSprite.sortingLayerID;
-            label.renderer.sortingOrder = npcSprite.sortingOrder + 40;
-        }
+        // Camada mais alta: o nome nunca fica atrás de carteira, parede ou árvore
+        SortingLayer[] layers = SortingLayer.layers;
+        label.renderer.sortingLayerID = layers[layers.Length - 1].id;
+        label.renderer.sortingOrder = 50;
         LateUpdate();
     }
 

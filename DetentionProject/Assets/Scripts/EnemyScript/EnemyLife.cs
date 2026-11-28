@@ -92,6 +92,8 @@ public class EnemyLife : MonoBehaviour, IDamageable
         {
             Vector2 knockbackDirection = (transform.position - collision.transform.position).normalized;
             hitByFireball = true;
+            FireBall fireball = collision.GetComponentInParent<FireBall>();
+            if (fireball != null && currentHealth > 0) fireball.Impact((Vector3)collision.ClosestPoint(transform.position));
             TakeDamage(2, knockbackDirection * 2);
             hitByFireball = false;
         }
@@ -162,6 +164,7 @@ public class EnemyLife : MonoBehaviour, IDamageable
     {
         // Distância fixa (o knockbackForce de cada prefab é um impulso de Rigidbody, em outra escala)
         float distance = Mathf.Clamp(direction.magnitude, 0.5f, 1.6f) * 0.65f; // ~0,65 (normal) / ~1 (espada)
+        if (GetComponent<SlimeMovement>() != null) distance *= 1.7f; // slimes são leves: voam mais longe (~1,8 com a espada)
         yield return AgentPush.Push(agent, direction.normalized * distance, knockbackDuration);
     }
 

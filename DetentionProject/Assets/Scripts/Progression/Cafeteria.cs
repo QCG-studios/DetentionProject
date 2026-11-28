@@ -92,6 +92,8 @@ public class Cafeteria : MonoBehaviour
             {
                 Vector3Int c = new Vector3Int(start.x + dx, start.y + dy, start.z);
                 if (!IsFloor(maps, c) || !IsFloor(maps, c + Vector3Int.down)) continue;
+                // NPC (sem parede atrás): a cabeça ocupa a célula de cima, que também tem que ser chão
+                if (!preferWall && !IsFloor(maps, c + Vector3Int.up)) continue;
                 if (!IsAreaClear(grid, c)) continue;
                 Vector3 world = grid.GetCellCenterWorld(c);
                 if (NearAny(npcs, world, 1.25f) || NearExit(exits, world, 2.5f)) continue;

@@ -24,7 +24,70 @@ public static class SceneRules
         RebindNavMeshAgents(scene);
         FixCaveDoors(scene);
         ApplyScene(scene);
+        UnstickNpcsFromWalls(scene);
         NpcNameLabel.AttachAll(scene); // nome embaixo de cada NPC (inclusive os criados acima)
+    }
+
+    /// <summary>
+    /// Alguns NPCs foram colocados com os pés em cima da parede (ex.: Marcelo no corredor):
+    /// o desenho ficava "enfiado" na parede. Desce o NPC célula a célula até os pés ficarem no chão.
+    /// </summary>
+    private static void UnstickNpcsFromWalls(Scene scene)
+    {
+        Grid grid = null;
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            grid = root.GetComponentInChildren<Grid>();
+            if (grid != null) break;
+        }
+        if (grid == null) return;
+        var walls = new System.Collections.Generic.List<UnityEngine.Tilemaps.Tilemap>();
+        foreach (UnityEngine.Tilemaps.TilemapCollider2D c in grid.GetComponentsInChildren<UnityEngine.Tilemaps.TilemapCollider2D>())
+        {
+            string n = c.name.ToLower();
+            if (n.Contains("object") || n.Contains("chair") || n.Contains("decoration")) continue; // móveis
+            walls.Add(c.GetComponent<UnityEngine.Tilemaps.Tilemap>());
+        }
+
+        GameObject playerGo = GameObject.FindGameObjectWithTag("Player");
+        SpriteRenderer playerSprite = playerGo != null ? playerGo.GetComponent<SpriteRenderer>() : null;
+
+        foreach (NPCInteraction npc in Object.FindObjectsOfType<NPCInteraction>())
+        {
+            if (npc.gameObject.scene != scene) continue;
+            SpriteRenderer sr = npc.GetComponent<SpriteRenderer>();
+            // Alguns prefabs de NPC (ex.: Gabriela) estavam na camada Default, abaixo dos móveis:
+            // carteiras e paredes eram desenhadas por cima dela. Passam para a camada do player.
+            if (sr != null && playerSprite != null && sr.sortingLayerID != playerSprite.sortingLayerID)
+            {
+                sr.sortingLayerID = playerSprite.sortingLayerID;
+                sr.sortingOrder = playerSprite.sortingOrder;
+            }
+            float feetOffset = -0.2f;
+            if (sr != null && sr.sprite != null)
+            {
+                float min = float.MaxValue;
+                foreach (Vector2 v in sr.sprite.vertices) min = Mathf.Min(min, v.y);
+                feetOffset = min * npc.transform.lossyScale.y + 0.05f;
+            }
+            Transform t = npc.transform;
+            Vector3 before = t.position;
+            for (int step = 0; step < 3 && OnWall(walls, t.position + Vector3.up * feetOffset); step++)
+                t.position += Vector3.down * grid.cellSize.y;
+            if (t.position != before)
+            {
+                Rigidbody2D rb = npc.GetComponent<Rigidbody2D>();
+                if (rb != null) rb.position = t.position;
+                Debug.Log($"NPC {npc.name} saiu da parede: {before} -> {t.position}");
+            }
+        }
+    }
+
+    private static bool OnWall(System.Collections.Generic.List<UnityEngine.Tilemaps.Tilemap> walls, Vector3 point)
+    {
+        foreach (UnityEngine.Tilemaps.Tilemap map in walls)
+            if (map != null && map.HasTile(map.WorldToCell(point))) return true;
+        return false;
     }
 
     private static void ApplyScene(Scene scene)
