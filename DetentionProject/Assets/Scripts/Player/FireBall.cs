@@ -8,9 +8,7 @@ public class FireBall : MonoBehaviour
     public float lifetime = 5f;
     public float fadeDuration = 1f;
 
-    [Header("Curl noise (partículas e brilho)")]
-    public float particleNoiseStrength = 0.8f;
-    public float particleNoiseFrequency = 1.3f;
+    [Header("Curl noise (brilho)")]
     public float lightFlicker = 0.35f;
 
     private SpriteRenderer spriteRenderer;
@@ -29,8 +27,8 @@ public class FireBall : MonoBehaviour
             originalColor = spriteRenderer.color;
         }
 
-        ApplyCurlNoise();
-        BuildFireParticles();
+        noiseSeed = new Vector2(Random.value * 100f, Random.value * 100f);
+        BuildTrail();
         if (childLight2D != null) baseLightIntensity = childLight2D.intensity;
         StartCoroutine(DestroyAfterLifetime());
     }
@@ -39,185 +37,37 @@ public class FireBall : MonoBehaviour
     private bool fading;
     private Vector2 noiseSeed;
 
+    // ------------------------------------------------------------------ rastro
+    private PixelFireTrail trail;
+    private ParticleSystemRenderer particleRenderer;
+
     /// <summary>
-    /// O módulo Noise do ParticleSystem da Unity é curl noise: as partículas de fogo
-    /// passam a girar e se enrolar em vez de sair em linha reta.
+    /// Rastro pixelado levado por curl noise (PixelFireTrail). As partículas do prefab (macias, com
+    /// transparência gradual) são desligadas; só o material e a camada delas são reaproveitados.
     /// </summary>
-    private void ApplyCurlNoise()
-    {
-        noiseSeed = new Vector2(Random.value * 100f, Random.value * 100f);
-        if (childParticleSystem == null) return;
-
-        var noise = childParticleSystem.noise;
-        noise.enabled = true;
-        noise.separateAxes = false;
-        noise.strength = particleNoiseStrength;
-        noise.frequency = particleNoiseFrequency;
-        noise.scrollSpeed = 1.2f;
-        noise.damping = true;
-        noise.octaveCount = 2;
-        noise.quality = ParticleSystemNoiseQuality.High;
-        noise.positionAmount = 1f;
-        noise.rotationAmount = 0.3f;
-        noise.sizeAmount = 0.15f;
-
-        // Emite durante o voo (antes parava logo no início)
-        if (!childParticleSystem.isPlaying) childParticleSystem.Play();
-    }
-
-    // ------------------------------------------------------------------ partículas
-    // O sistema do prefab simulava em espaço local (as partículas iam junto com a bola, sem rastro).
-    // Agora: chama em espaço do mundo (rastro), brasas soltando faíscas e fumaça escura atrás.
-    // Todos reaproveitam o material de partícula do prefab (funciona no pipeline 2D do jogo).
-    private ParticleSystem embers, smoke;
-
-    private void BuildFireParticles()
+    private void BuildTrail()
     {
         if (childParticleSystem == null) return;
-        ParticleSystem flame = childParticleSystem;
-
-        embers = Instantiate(flame.gameObject, flame.transform.parent).GetComponent<ParticleSystem>();
-        embers.name = "Brasas";
-        smoke = Instantiate(flame.gameObject, flame.transform.parent).GetComponent<ParticleSystem>();
-        smoke.name = "Fumaca";
-
-        ConfigureFlame(flame);
-        ConfigureEmbers(embers);
-        ConfigureSmoke(smoke);
-        foreach (ParticleSystem ps in new[] { flame, embers, smoke }) ps.Play();
+        particleRenderer = childParticleSystem.GetComponent<ParticleSystemRenderer>();
+        childParticleSystem.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        particleRenderer.enabled = false;
+        trail = PixelFireTrail.Create("RastroDeFogo", particleRenderer, transform, spriteRenderer);
     }
 
-    private static void Prepare(ParticleSystem ps, float lifeMin, float lifeMax, float sizeMin, float sizeMax, float speedMin, float speedMax)
+    private void OnDestroy()
     {
-        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-        var main = ps.main;
-        main.simulationSpace = ParticleSystemSimulationSpace.World; // fica para trás: rastro
-        main.startLifetime = new ParticleSystem.MinMaxCurve(lifeMin, lifeMax);
-        main.startSize = new ParticleSystem.MinMaxCurve(sizeMin, sizeMax);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(speedMin, speedMax);
-        main.startColor = Color.white; // a cor vem do Color over Lifetime
-        main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-        main.gravityModifier = 0f;
-        var shape = ps.shape;
-        shape.enabled = true;
-        shape.shapeType = ParticleSystemShapeType.Circle;
-        shape.radius = 0.12f;
-
-        // Partícula redonda e macia em pixel art (o material do prefab desenhava quadrados)
-        var sheet = ps.textureSheetAnimation;
-        sheet.enabled = true;
-        sheet.mode = ParticleSystemAnimationMode.Sprites;
-        if (sheet.spriteCount > 0) sheet.SetSprite(0, SoftDot);
-        else sheet.AddSprite(SoftDot);
-    }
-
-    private static Sprite softDot;
-
-    /// <summary>Bolinha 12x12 com borda em degraus (pixel art), gerada uma vez.</summary>
-    private static Sprite SoftDot
-    {
-        get
-        {
-            if (softDot != null) return softDot;
-            const int size = 12;
-            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
-            float r = size / 2f;
-            for (int y = 0; y < size; y++)
-                for (int x = 0; x < size; x++)
-                {
-                    float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(r, r)) / r;
-                    float a = d < 0.55f ? 1f : d < 0.8f ? 0.75f : d < 1f ? 0.35f : 0f; // centro cheio, borda em degraus
-                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
-                }
-            tex.Apply();
-            softDot = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
-            return softDot;
-        }
-    }
-
-    private static Gradient Fade(params (float t, Color c)[] keys)
-    {
-        var g = new Gradient();
-        var colors = new GradientColorKey[keys.Length];
-        var alphas = new GradientAlphaKey[keys.Length];
-        for (int i = 0; i < keys.Length; i++)
-        {
-            colors[i] = new GradientColorKey(keys[i].c, keys[i].t);
-            alphas[i] = new GradientAlphaKey(keys[i].c.a, keys[i].t);
-        }
-        g.SetKeys(colors, alphas);
-        return g;
-    }
-
-    private static void ColorAndSize(ParticleSystem ps, Gradient color, AnimationCurve size)
-    {
-        var col = ps.colorOverLifetime;
-        col.enabled = true;
-        col.color = new ParticleSystem.MinMaxGradient(color);
-        var sol = ps.sizeOverLifetime;
-        sol.enabled = true;
-        sol.size = new ParticleSystem.MinMaxCurve(1f, size);
-    }
-
-    private static void ConfigureFlame(ParticleSystem ps)
-    {
-        Prepare(ps, 0.28f, 0.5f, 0.22f, 0.42f, 0.1f, 0.5f);
-        var em = ps.emission;
-        em.rateOverTime = 45f;
-        em.rateOverDistance = 22f; // quanto mais rápido, mais denso o rastro
-        ColorAndSize(ps, Fade((0f, new Color(1f, 0.97f, 0.7f, 1f)), (0.25f, new Color(1f, 0.75f, 0.2f, 0.95f)),
-                              (0.6f, new Color(0.95f, 0.35f, 0.08f, 0.7f)), (1f, new Color(0.45f, 0.1f, 0.05f, 0f))),
-                     new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(0.5f, 0.7f), new Keyframe(1f, 0.15f)));
-    }
-
-    private static void ConfigureEmbers(ParticleSystem ps)
-    {
-        Prepare(ps, 0.45f, 0.9f, 0.05f, 0.11f, 0.8f, 2.2f);
-        var em = ps.emission;
-        em.rateOverTime = 28f;
-        em.rateOverDistance = 4f;
-        var noise = ps.noise;
-        noise.strength = 1.6f; // faíscas se enrolam mais que a chama
-        noise.frequency = 2.2f;
-        ColorAndSize(ps, Fade((0f, new Color(1f, 1f, 0.85f, 1f)), (0.4f, new Color(1f, 0.8f, 0.25f, 1f)),
-                              (1f, new Color(1f, 0.35f, 0.05f, 0f))),
-                     new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0.3f)));
-        var r = ps.GetComponent<ParticleSystemRenderer>();
-        r.sortingOrder += 2; // na frente da chama
-    }
-
-    private static void ConfigureSmoke(ParticleSystem ps)
-    {
-        Prepare(ps, 0.6f, 1.0f, 0.3f, 0.5f, 0.1f, 0.35f);
-        var em = ps.emission;
-        em.rateOverTime = 14f;
-        em.rateOverDistance = 5f;
-        ColorAndSize(ps, Fade((0f, new Color(0.55f, 0.42f, 0.35f, 0f)), (0.25f, new Color(0.5f, 0.42f, 0.38f, 0.2f)),
-                              (1f, new Color(0.4f, 0.37f, 0.36f, 0f))),
-                     new AnimationCurve(new Keyframe(0f, 0.6f), new Keyframe(1f, 1.6f))); // a fumaça cresce
-        var r = ps.GetComponent<ParticleSystemRenderer>();
-        r.sortingOrder -= 2; // atrás da chama
+        if (trail != null) trail.StopEmitting();
     }
 
     /// <summary>Explosão de faíscas e um clarão onde a bola de fogo acertou.</summary>
     public void Impact(Vector3 position)
     {
-        if (childParticleSystem == null) return;
-        GameObject fx = Instantiate(childParticleSystem.gameObject, position, Quaternion.identity);
-        fx.name = "BolaDeFogoImpacto";
-        ParticleSystem ps = fx.GetComponent<ParticleSystem>();
-        Prepare(ps, 0.25f, 0.55f, 0.07f, 0.18f, 2.5f, 5.5f);
-        var main = ps.main;
-        main.loop = false;
-        var em = ps.emission;
-        em.rateOverTime = 0f;
-        em.rateOverDistance = 0f;
-        em.SetBursts(new[] { new ParticleSystem.Burst(0f, 34) });
-        ColorAndSize(ps, Fade((0f, new Color(1f, 1f, 0.8f, 1f)), (0.35f, new Color(1f, 0.6f, 0.15f, 0.95f)),
-                              (1f, new Color(0.7f, 0.15f, 0.05f, 0f))),
-                     new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0.2f)));
-        ps.Play();
+        if (particleRenderer == null) return;
+        PixelFireTrail burst = PixelFireTrail.Create("BolaDeFogoImpacto", particleRenderer, null);
+        burst.Burst(position, 40, 6f);
 
+        GameObject fx = new GameObject("BolaDeFogoClarao");
+        fx.transform.position = position;
         Light2D flash = fx.AddComponent<Light2D>();
         flash.lightType = Light2D.LightType.Point;
         flash.color = new Color(1f, 0.6f, 0.2f);
@@ -241,8 +91,6 @@ public class FireBall : MonoBehaviour
     {
         yield return new WaitForSeconds(lifetime - fadeDuration);
         fading = true;
-        if (embers != null) embers.Stop(false, ParticleSystemStopBehavior.StopEmitting);
-        if (smoke != null) smoke.Stop(false, ParticleSystemStopBehavior.StopEmitting);
 
         if (spriteRenderer != null)
         {
@@ -256,24 +104,7 @@ public class FireBall : MonoBehaviour
             }
         }
 
-        if (childParticleSystem != null)
-        {
-            var mainModule = childParticleSystem.main;
-            float initialAlpha = mainModule.startColor.color.a;
-
-            float elapsedTime = 0f;
-            while (elapsedTime < fadeDuration)
-            {
-                float t = elapsedTime / fadeDuration;
-                Color color = mainModule.startColor.color;
-                color.a = Mathf.Lerp(initialAlpha, 0f, t);
-                mainModule.startColor = new ParticleSystem.MinMaxGradient(color);
-                elapsedTime += Time.deltaTime;
-                yield return null;
-            }
-
-            childParticleSystem.Stop();
-        }
+        if (trail != null) trail.StopEmitting();
 
         if (childLight2D != null)
         {

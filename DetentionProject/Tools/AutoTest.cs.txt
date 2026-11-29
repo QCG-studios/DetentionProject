@@ -230,7 +230,8 @@ public class AutoTest : MonoBehaviour
                 int swing0 = Sword.SwingId;
                 PlayerUltimate ult = Player.GetComponentInChildren<PlayerUltimate>();
                 ult.DemoCast(((Vector2)(dummy.transform.position - Player.transform.position)).normalized);
-                for (int i = 0; i < 6; i++) { yield return Wait(0.08f); yield return Shot("fogo_" + i); }
+                for (int i = 0; i < 10; i++) { yield return Wait(0.05f); yield return Shot("fogo_" + i); PixelFireTrail tr = FindObjectOfType<PixelFireTrail>(); Log($"   pixels={(tr != null ? tr.Count : 0)} quadro={1000f * Time.unscaledDeltaTime:0.0} ms"); }
+                yield return Wait(8f); Log("rastros sobrando: " + FindObjectsOfType<PixelFireTrail>().Length);
                 Log("Golpes de espada durante o teste (deveria ser 0): " + (Sword.SwingId - swing0));
                 Log("Bola de fogo lançada em " + dummy.name + " | impactos: " + GameObject.Find("BolaDeFogoImpacto(Clone)") + " " + GameObject.Find("BolaDeFogoImpacto"));
             }
