@@ -8,6 +8,7 @@ using UnityEngine.UI;
 /// Volume no painel de Opções do menu de pausa (o painel só tinha o botão Voltar).
 /// Quatro barras: Geral, Música, Efeitos e Ambiente, nos mesmos parâmetros do AudioMixer e
 /// nas mesmas chaves do PlayerPrefs usados pelas Configurações do menu principal (VolumeSlider).
+/// A última linha alterna os nomes dos botões do controle (Xbox / PlayStation).
 /// Mouse arrasta; teclado/controle: cima/baixo escolhe a linha, esquerda/direita muda 10%.
 /// </summary>
 public class VolumeOptions : MonoBehaviour
@@ -28,7 +29,9 @@ public class VolumeOptions : MonoBehaviour
     private readonly Slider[] sliders = new Slider[4];
     private readonly TextMeshProUGUI[] labels = new TextMeshProUGUI[4];
     private readonly TextMeshProUGUI[] values = new TextMeshProUGUI[4];
+    private TextMeshProUGUI padLabel, padValue;
     private int row;
+    private const int PadRow = 4, BackRow = 5;
     private bool subscribed;
 
     // ------------------------------------------------------------------ volume salvo
@@ -91,12 +94,12 @@ public class VolumeOptions : MonoBehaviour
         }
 
         RectTransform panel = transform as RectTransform;
-        TextMeshProUGUI title = Text(panel, "Volume", 54, Highlight, TextAlignmentOptions.Center);
+        TextMeshProUGUI title = Text(panel, "Opções", 54, Highlight, TextAlignmentOptions.Center);
         Place(title.rectTransform, new Vector2(0, 215), new Vector2(800, 70));
 
         for (int i = 0; i < Channels.Length; i++)
         {
-            float y = 130 - i * 78;
+            float y = RowY(i);
             labels[i] = Text(panel, Channels[i].label, 34, Color.white, TextAlignmentOptions.Right);
             Place(labels[i].rectTransform, new Vector2(-330, y), new Vector2(220, 60));
             sliders[i] = BuildSlider(panel, new Vector2(10, y));
@@ -112,6 +115,30 @@ public class VolumeOptions : MonoBehaviour
                 Refresh();
             });
         }
+
+        padLabel = Text(panel, "Controle", 34, Color.white, TextAlignmentOptions.Right);
+        Place(padLabel.rectTransform, new Vector2(-330, RowY(PadRow)), new Vector2(220, 60));
+        padValue = Text(panel, "", 34, Color.white, TextAlignmentOptions.Center);
+        Place(padValue.rectTransform, new Vector2(10, RowY(PadRow)), new Vector2(420, 56));
+        padValue.raycastTarget = true; // clique do mouse alterna
+        Button padButton = padValue.gameObject.AddComponent<Button>();
+        padButton.transition = Selectable.Transition.None;
+        padButton.navigation = new Navigation { mode = Navigation.Mode.None };
+        padButton.onClick.AddListener(TogglePad);
+        Refresh();
+    }
+
+    private static float RowY(int i) => 135 - i * 66;
+
+    private int padToggledFrame = -1;
+
+    private void TogglePad()
+    {
+        // O Confirmar do UIInputReader e o Submit do EventSystem podem chegar no mesmo quadro
+        if (padToggledFrame == Time.frameCount) return;
+        padToggledFrame = Time.frameCount;
+        row = PadRow;
+        GamepadSupport.ToggleLayout();
         Refresh();
     }
 
@@ -153,14 +180,15 @@ public class VolumeOptions : MonoBehaviour
         }
     }
 
-    // Linhas 0..3 = volumes, 4 = Voltar
+    // Linhas 0..3 = volumes, 4 = controle, 5 = Voltar
     private void OnUp() { row = Mathf.Max(0, row - 1); Refresh(); }
-    private void OnDown() { row = Mathf.Min(Channels.Length, row + 1); Refresh(); }
+    private void OnDown() { row = Mathf.Min(BackRow, row + 1); Refresh(); }
     private void OnLeft() => Step(-0.1f);
     private void OnRight() => Step(0.1f);
 
     private void Step(float delta)
     {
+        if (row == PadRow) { TogglePad(); return; }
         if (row >= Channels.Length) return;
         Slider s = sliders[row];
         s.value = Mathf.Clamp(Mathf.Round((s.value + delta) * 10f) / 10f, 0f, 1f);
@@ -168,7 +196,8 @@ public class VolumeOptions : MonoBehaviour
 
     private void OnConfirm()
     {
-        if (row == Channels.Length && backButton != null) backButton.onClick.Invoke();
+        if (row == PadRow) TogglePad();
+        else if (row == BackRow && backButton != null) backButton.onClick.Invoke();
     }
 
     private void Refresh()
@@ -182,7 +211,12 @@ public class VolumeOptions : MonoBehaviour
             values[i].color = on ? Highlight : Color.white;
             sliders[i].fillRect.GetComponent<Image>().color = on ? Highlight : new Color(0.75f, 0.75f, 0.8f);
         }
-        if (backText != null) backText.color = row == Channels.Length ? Highlight : Color.white;
+        if (padLabel != null)
+        {
+            padValue.text = "<  " + GamepadSupport.LayoutName + "  >";
+            padLabel.color = padValue.color = row == PadRow ? Highlight : Color.white;
+        }
+        if (backText != null) backText.color = row == BackRow ? Highlight : Color.white;
     }
 
     // ------------------------------------------------------------------ construção

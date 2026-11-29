@@ -12,6 +12,7 @@ using UnityEngine.UI;
 /// - esconde o cursor quando o controle está em uso;
 /// - troca o StandaloneInputModule antigo pelo InputSystemUIInputModule (navegação com analógico/D-pad);
 /// - seleciona automaticamente um botão nos menus, para o controle conseguir navegar;
+/// - nomes dos botões no layout Xbox ou PlayStation (opções);
 /// - botão B / Esc nos menus aciona o botão "Back" do painel aberto.
 /// </summary>
 public class GamepadSupport : MonoBehaviour
@@ -90,7 +91,8 @@ public class GamepadSupport : MonoBehaviour
                           g.buttonSouth.wasPressedThisFrame || g.buttonEast.wasPressedThisFrame ||
                           g.buttonWest.wasPressedThisFrame || g.buttonNorth.wasPressedThisFrame ||
                           g.startButton.wasPressedThisFrame || g.leftShoulder.wasPressedThisFrame ||
-                          g.rightShoulder.wasPressedThisFrame || g.rightTrigger.wasPressedThisFrame;
+                          g.rightShoulder.wasPressedThisFrame || g.rightTrigger.wasPressedThisFrame ||
+                          g.leftStickButton.wasPressedThisFrame || g.selectButton.wasPressedThisFrame;
         }
 
         bool mouseKeyboardUsed = false;
@@ -248,8 +250,31 @@ public class GamepadSupport : MonoBehaviour
     /// <summary>Texto do botão conforme o dispositivo em uso (para dicas na tela).</summary>
     public static string Prompt(string keyboard, string gamepad) => UsingGamepad ? gamepad : keyboard;
 
-    public static string InteractKey => Prompt("E", "X");
-    public static string ContinueKey => Prompt("E / Espaço", "A");
-    public static string UseItemKey => Prompt("F", "Y");
+    public static string InteractKey => Prompt("E", West);
+    public static string ContinueKey => Prompt("E / Espaço", South);
+    public static string UseItemKey => Prompt("F", North);
+
+    // Nomes dos botões no layout escolhido nas opções (os botões são os mesmos, só o nome muda)
+    private const string LayoutPref = "PadLayout";
+
+    public static bool PlayStation => PlayerPrefs.GetInt(LayoutPref, 0) == 1;
+    public static string LayoutName => PlayStation ? "PlayStation" : "Xbox";
+
+    public static void ToggleLayout()
+    {
+        PlayerPrefs.SetInt(LayoutPref, PlayStation ? 0 : 1);
+        PlayerPrefs.Save();
+        OnDeviceChanged?.Invoke();
+    }
+
+    public static string South => PlayStation ? "X" : "A";
+    public static string East => PlayStation ? "Círculo" : "B";
+    public static string West => PlayStation ? "Quadrado" : "X";
+    public static string North => PlayStation ? "Triângulo" : "Y";
+    public static string RightShoulder => PlayStation ? "R1" : "RB";
+    public static string RightTrigger => PlayStation ? "R2" : "RT";
+    public const string LeftStick = "L3";
+    public static string StartButton => PlayStation ? "Options" : "Start";
+    public static string SelectButton => PlayStation ? "Share" : "Select";
     #endregion
 }

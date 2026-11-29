@@ -8,7 +8,7 @@ using UnityEngine.Rendering.Universal;
 /// <summary>
 /// Orbes azuis (TCC 3.4.7: "pequenas esferas azuis que indicam a disponibilidade das esferas,
 /// que geram pequenas explosões afastando os inimigos").
-/// Até 5 orbes: 3 da missão da Gabriela, 1 da Laura e 1 do Otton (Caverna). Q / LB solta uma explosão em volta do player que
+/// Até 5 orbes: 3 da missão da Gabriela, 1 da Laura e 1 do Otton (Caverna). Q / L3 solta uma explosão em volta do player que
 /// empurra os inimigos (sem dano) e apaga os tiros deles. As cargas só voltam ao descansar numa cafeteira.
 /// Adicionado ao player pelo ProgressionManager.
 /// </summary>
@@ -35,7 +35,7 @@ public class PlayerOrbs : MonoBehaviour
     {
         if (Time.timeScale == 0f) return; // pausado
         bool pressed = (Keyboard.current != null && Keyboard.current.qKey.wasPressedThisFrame) ||
-                       (Gamepad.current != null && Gamepad.current.leftShoulder.wasPressedThisFrame);
+                       (Gamepad.current != null && Gamepad.current.leftStickButton.wasPressedThisFrame);
         if (pressed) TryBlast();
     }
 
@@ -240,7 +240,7 @@ public class PlayerOrbs : MonoBehaviour
             sprite = OrbSprite,
             name = $"Orbe Azul ({d.orbsOwned}/{GameProgress.OrbsMax})",
             description = "Uma esfera de energia instável. Os alunos do 1º ano estudam elas nas aulas de física.",
-            effect = $"Aperte {GamepadSupport.Prompt("Q", "LB")} para soltar uma explosão que afasta os inimigos e apaga os tiros deles. Recarrega na cafeteira.",
+            effect = $"Aperte {GamepadSupport.Prompt("Q", GamepadSupport.LeftStick)} para soltar uma explosão que afasta os inimigos e apaga os tiros deles. Recarrega na cafeteira.",
             mechanic = first ? Mechanic.Orbs : (Mechanic?)null,
         }, source);
     }

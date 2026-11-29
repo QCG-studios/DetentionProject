@@ -67,9 +67,9 @@ public class QuestGiver : MonoBehaviour
                 $"Ei! Você é o aluno novo, né? Eu sou a Alice, do 3º ano. Prazer, {PlayerName}!",
                 "Deixa eu te mostrar a escola. " + GamepadSupport.Prompt(
                     "Use W A S D para andar e segure Shift para correr.",
-                    "Use o analógico esquerdo para andar e segure A para correr."),
+                    $"Use o analógico esquerdo para andar e segure {GamepadSupport.South} para correr."),
                 "As portas do corredor levam para as salas. É só chegar perto e apertar " + GamepadSupport.InteractKey + " para entrar ou para conversar com alguém.",
-                "Se precisar parar um pouco, aperte " + GamepadSupport.Prompt("Esc", "Start") + " para abrir o menu de pausa.",
+                "Se precisar parar um pouco, aperte " + GamepadSupport.Prompt("Esc", GamepadSupport.StartButton) + " para abrir o menu de pausa.",
                 "Agora o mais estranho... o Diretor sumiu ontem à noite, e desde então tem uns barulhos esquisitos vindo da sala dele.",
                 "Lá fora também está perigoso, tem umas criaturas rondando o campus. Melhor ninguém sair da escola por enquanto.",
                 "A sala do diretor é a porta do meio, aqui no corredor. Você podia dar uma olhada lá... eu não tenho coragem!",
@@ -95,7 +95,7 @@ public class QuestGiver : MonoBehaviour
                 "Espera... olha aquilo! Umas coisinhas verdes saindo do chão!",
                 GamepadSupport.Prompt(
                     "Clique para atacar, mirando com o mouse. Espaço faz você esquivar.",
-                    "RB ataca, mirando com o analógico direito. B faz você esquivar."),
+                    $"{GamepadSupport.RightShoulder} ataca, mirando com o analógico direito. {GamepadSupport.East} faz você esquivar."),
                 "Ataca elas com essa espada! Se der conta, te conto o que eu sei.",
             }, () =>
             {

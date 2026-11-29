@@ -191,6 +191,8 @@ public class AutoTest : MonoBehaviour
         DirectorIntro.Skip = name != "dragao";
         if (name == "dragao") yield return ScenarioDragon();
         if (name == "brecha") yield return ScenarioOpening();
+        if (name == "controle") yield return ScenarioPad();
+        if (name == "fuga") yield return ScenarioFlee();
         if (name == "ia") yield return ScenarioAI();
         if (name == "orbe") yield return ScenarioOrb();
         if (name == "diretor") yield return ScenarioDirector();
@@ -1178,6 +1180,162 @@ public class AutoTest : MonoBehaviour
             }
             Log($"   FIM {hero}: morto={bl.IsDead} em {Time.time - start:0} s, brechas={n}, vida={bl.Health}, ajudas sobrando={FindObjectsOfType<PartnerAssist>().Length}");
             if (hero == "Andre") { yield return Wait(0.6f); yield return Shot("morte"); foreach (MonoBehaviour mb in new MonoBehaviour[] { GameUI.Instance }) mb.StopAllCoroutines(); }
+        }
+    }
+
+    // Layout PlayStation, orbe no L3 (e nao no LB)
+    private IEnumerator ScenarioPad()
+    {
+        int keep = PlayerPrefs.GetInt("PadLayout", 0);
+        PlayerPrefs.SetInt("PadLayout", 0);
+        Gamepad pad = InputSystem.AddDevice<Gamepad>();
+        SceneManager.LoadScene("MainMenu");
+        yield return Wait(2f);
+        GameObject panel = null;
+        foreach (RectTransform rt in Resources.FindObjectsOfTypeAll<RectTransform>()) if (rt.name == "SettingsPanel" && rt.gameObject.scene.isLoaded) panel = rt.gameObject;
+        panel.SetActive(true);
+        yield return Wait(0.4f);
+        yield return Shot("menu_xbox");
+        panel.GetComponentInChildren<PadLayoutOption>().GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+        yield return Wait(0.3f);
+        yield return Shot("menu_ps");
+        Log($"MENU: layout={GamepadSupport.LayoutName}");
+        ProgressData d = GameProgress.Data;
+        d.aliceStep = AliceStep.Done; d.orbsOwned = d.orbCharges = 5; d.hasCoffee = true; d.coffeeCharges = 3;
+        GameProgress.Save();
+        SaveManager.SavePlayerData(new PlayerData("Andre", true));
+        yield return LoadScene(Loader.Scene.EastCampus, 1);
+        foreach (EnemyMovement e in FindObjectsOfType<EnemyMovement>()) Destroy(e.gameObject);
+        foreach (GamepadButton b in new[] { GamepadButton.LeftShoulder, GamepadButton.LeftStick })
+        {
+            int before = d.orbCharges; Vector3 p0 = Player.transform.position;
+            InputSystem.QueueStateEvent(pad, new GamepadState().WithButton(b)); yield return null; yield return null;
+            InputSystem.QueueStateEvent(pad, new GamepadState()); yield return Wait(0.8f);
+            Log($"BOTAO {b}: cargas {before}->{d.orbCharges} andou={Vector3.Distance(p0, Player.transform.position):0.0} controle={GamepadSupport.UsingGamepad}");
+        }
+        foreach (Mechanic mec in new[] { Mechanic.Orbs, Mechanic.Coffee, Mechanic.PushRocks })
+        {
+            MechanicTutorial.Play(mec);
+            yield return Wait(1.2f);
+            yield return Shot("tutorial_" + mec);
+            yield return Wait(0.6f);
+            InputSystem.QueueStateEvent(pad, new GamepadState().WithButton(GamepadButton.South)); yield return null; yield return null;
+            InputSystem.QueueStateEvent(pad, new GamepadState()); yield return Wait(1f);
+        }
+        PauseMenu pause = FindObjectOfType<PauseMenu>(true);
+        pause.TogglePauseMenu();
+        pause.pauseMenuUI.SetActive(false);
+        pause.optionsPanel.SetActive(true);
+        yield return Wait(0.4f);
+        for (int i = 0; i < 4; i++) { InputSystem.QueueStateEvent(pad, new GamepadState().WithButton(GamepadButton.DpadDown)); yield return null; yield return null; InputSystem.QueueStateEvent(pad, new GamepadState()); yield return Wait(0.15f); }
+        yield return Shot("pausa_ps");
+        VolumeOptions vo = FindObjectOfType<VolumeOptions>();
+        Log($"PAUSA: linha={vo.SelectedRow} layout={GamepadSupport.LayoutName}");
+        InputSystem.QueueStateEvent(pad, new GamepadState().WithButton(GamepadButton.DpadRight)); yield return null; yield return null; InputSystem.QueueStateEvent(pad, new GamepadState()); yield return Wait(0.2f);
+        Log($"   direita: layout={GamepadSupport.LayoutName}");
+        InputSystem.QueueStateEvent(pad, new GamepadState().WithButton(GamepadButton.South)); yield return null; yield return null; InputSystem.QueueStateEvent(pad, new GamepadState()); yield return Wait(0.2f);
+        Log($"   confirmar: layout={GamepadSupport.LayoutName}");
+        InputSystem.QueueStateEvent(pad, new GamepadState().WithButton(GamepadButton.DpadDown)); yield return null; yield return null; InputSystem.QueueStateEvent(pad, new GamepadState()); yield return Wait(0.15f);
+        InputSystem.QueueStateEvent(pad, new GamepadState().WithButton(GamepadButton.South)); yield return null; yield return null; InputSystem.QueueStateEvent(pad, new GamepadState()); yield return Wait(0.3f);
+        Log($"   voltar: opcoes abertas={pause.optionsPanel.activeSelf} layout={GamepadSupport.LayoutName}");
+        PlayerPrefs.SetInt("PadLayout", keep);
+        Time.timeScale = 1f;
+    }
+
+    // Slimes fugindo do player: mede quanto cada um se afasta (sem contar o empurrao dos golpes)
+    private IEnumerator ScenarioFlee()
+    {
+        ProgressData d = GameProgress.Data;
+        d.aliceStep = AliceStep.Done; d.lauraQuest = QuestState.Done; d.golemDefeated = d.queenBeeDefeated = true;
+        GameProgress.Save();
+        SaveManager.SavePlayerData(new PlayerData(null, true));
+        foreach (Loader.Scene scene in new[] { Loader.Scene.EastCampus, Loader.Scene.Cave, Loader.Scene.WestCampus })
+        {
+            Random.InitState(7);
+            yield return LoadScene(scene, 1);
+            foreach (EnemyMovement e in FindObjectsOfType<EnemyMovement>()) Destroy(e.gameObject);
+            yield return null;
+            PlayerLife pl = Player.GetComponent<PlayerLife>();
+            PlayerMovement pm = Player.GetComponent<PlayerMovement>();
+            Vector3 start = Player.transform.position;
+            // Pontos da malha alcancaveis a partir do spawn: um aberto e um apertado
+            var tri = UnityEngine.AI.NavMesh.CalculateTriangulation();
+            UnityEngine.AI.NavMesh.SamplePosition(start, out UnityEngine.AI.NavMeshHit sh, 3f, UnityEngine.AI.NavMesh.AllAreas);
+            Vector3 open = start, tight = start; float bestOpen = -1f, bestTight = 99f;
+            for (int i = 0; i < 400; i++)
+            {
+                Vector3 v = tri.vertices[Random.Range(0, tri.vertices.Length)] + (Vector3)(Random.insideUnitCircle * 4f);
+                if (!UnityEngine.AI.NavMesh.SamplePosition(v, out UnityEngine.AI.NavMeshHit h, 0.5f, UnityEngine.AI.NavMesh.AllAreas)) continue;
+                var path = new UnityEngine.AI.NavMeshPath();
+                if (!UnityEngine.AI.NavMesh.CalculatePath(sh.position, h.position, UnityEngine.AI.NavMesh.AllAreas, path) || path.status != UnityEngine.AI.NavMeshPathStatus.PathComplete) continue;
+                float free = 0f;
+                for (int k = 0; k < 12; k++) { UnityEngine.AI.NavMesh.Raycast(h.position, h.position + Quaternion.Euler(0, 0, k * 30) * Vector3.right * 5f, out UnityEngine.AI.NavMeshHit e, UnityEngine.AI.NavMesh.AllAreas); free += e.distance > 5f ? 5f : e.distance; }
+                free /= 12f;
+                if (free > bestOpen) { bestOpen = free; open = h.position; }
+                if (free < bestTight && free > 1f) { bestTight = free; tight = h.position; }
+            }
+            foreach (var (place, at, chase) in new[] { ("aberto", open, false), ("aberto", open, true), ("apertado", tight, false), ("apertado", tight, true) })
+            {
+                foreach (EnemyMovement e in FindObjectsOfType<EnemyMovement>()) Destroy(e.gameObject);
+                yield return null;
+                Random.InitState(11);
+                Vector3 spot = new Vector3(at.x, at.y + 0.5f, 0);
+                Teleport(spot);
+                yield return Wait(0.3f);
+                var slimes = new List<EnemyMovement>();
+                for (int tries = 0; tries < 200 && slimes.Count < 4; tries++)
+                {
+                    Vector3 p = at + Quaternion.Euler(0, 0, Random.Range(0, 360)) * Vector3.right * Random.Range(2.5f, 6f);
+                    if (!UnityEngine.AI.NavMesh.SamplePosition(p, out UnityEngine.AI.NavMeshHit h, 0.5f, UnityEngine.AI.NavMesh.AllAreas)) continue;
+                    var path = new UnityEngine.AI.NavMeshPath();
+                    if (!UnityEngine.AI.NavMesh.CalculatePath(at, h.position, UnityEngine.AI.NavMesh.AllAreas, path) || path.status != UnityEngine.AI.NavMeshPathStatus.PathComplete) continue;
+                    GameObject s = Instantiate(ProgressionAssets.Instance.slimePrefab, new Vector3(h.position.x, h.position.y, 0), Quaternion.identity);
+                    SceneManager.MoveGameObjectToScene(s, SceneManager.GetActiveScene());
+                    slimes.Add(s.GetComponent<EnemyMovement>());
+                }
+                yield return Wait(1.2f);
+                EnemyMovement.TotalLunges = EnemyMovement.TotalFeints = EnemyMovement.TotalRetreats = 0;
+                var hist = new Dictionary<EnemyMovement, List<(float t, Vector2 p, float dist)>>();
+                foreach (var e in slimes) hist[e] = new List<(float, Vector2, float)>();
+                var fled = new Dictionary<string, float>(); float seen = 0f, maxDist = 0f, sumDist = 0f; int partial = 0, samples = 0, walled = 0;
+                float longest = 0f; var run = new Dictionary<EnemyMovement, float>();
+                Vector2 bodyOffset = Vector2.zero;
+                int taken = 0;
+                for (float t = 0; t < 10f; t += Time.deltaTime)
+                {
+                    if (pl.CurrentHealth < pl.MaxHealth) { taken += pl.MaxHealth - pl.CurrentHealth; pl.Heal(10); }
+                    Vector2 pp = Player.transform.position;
+                    EnemyMovement near = null;
+                    foreach (var e in slimes)
+                    {
+                        if (e == null) continue;
+                        Vector2 p = e.transform.position; float dist = Vector2.Distance(p, pp);
+                        if (near == null || dist < Vector2.Distance(near.transform.position, pp)) near = e;
+                        var h = hist[e]; h.Add((Time.time, p, dist));
+                        while (h.Count > 1 && Time.time - h[0].t > 0.6f) h.RemoveAt(0);
+                        seen += Time.deltaTime; sumDist += dist * Time.deltaTime; maxDist = Mathf.Max(maxDist, dist);
+                        var ag = e.GetComponent<UnityEngine.AI.NavMeshAgent>();
+                        if (ag.updatePosition) bodyOffset = (Vector2)(e.transform.position - ag.nextPosition);
+                        samples++; if (e.WaitingBehindWall) walled++; if (ag.hasPath && ag.pathStatus != UnityEngine.AI.NavMeshPathStatus.PathComplete) partial++;
+                        // quanto ele mesmo andou na direcao oposta ao player
+                        float outward = Vector2.Dot(p - h[0].p, (h[0].p - pp).normalized);
+                        bool away = h.Count > 5 && outward > 0.7f;
+                        run[e] = away ? (run.TryGetValue(e, out float rr) ? rr + Time.deltaTime : Time.deltaTime) : 0f;
+                        longest = Mathf.Max(longest, run[e]);
+                        if (away) { fled.TryGetValue(e.StateName, out float v); fled[e.StateName] = v + Time.deltaTime; }
+                    }
+                    if (chase && near != null)
+                    {
+                        Vector2 dir = (Vector2)near.transform.position - pp;
+                        if (dir.magnitude > 0.9f) pm.StartScriptedWalk(dir.normalized * 5f); else pm.StopScriptedWalk(Vector2.up);
+                    }
+                    yield return null;
+                }
+                pm.StopScriptedWalk(Vector2.up);
+                string by = ""; foreach (var kv in fled) by += $" {kv.Key}={100f * kv.Value / Mathf.Max(0.1f, seen):0}%";
+                Log($"{scene} {place} {(chase ? "PERSEGUINDO" : "parado")}: slimes={slimes.Count} corpo-malha=({bodyOffset.x:0.0},{bodyOffset.y:0.0}) tempo se afastando:{by} | maior fuga seguida={longest:0.0}s dist media={sumDist / Mathf.Max(0.1f, seen):0.0} max={maxDist:0.0} caminho parcial={100f * partial / Mathf.Max(1, samples):0}% atras de muro={100f * walled / Mathf.Max(1, samples):0}% ataques={EnemyMovement.TotalLunges} fintas={EnemyMovement.TotalFeints} dano levado={taken}");
+                yield return Shot($"{scene}_{place}_{(chase ? "segue" : "parado")}");
+            }
         }
     }
 

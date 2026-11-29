@@ -208,6 +208,8 @@ public class GameUI : MonoBehaviour
         tutorialKey.preserveAspect = true;
         tutorialKeyLabel = Label("KeyLabel", keyRt, "", 54, TextAlignmentOptions.Center);
         Stretch(tutorialKeyLabel.rectTransform, Vector2.zero, Vector2.zero);
+        Fit(tutorialKeyLabel, 20, tutorialKeyLabel.fontSize); // nomes compridos (Triângulo, Quadrado) encolhem em vez de quebrar
+        tutorialKeyLabel.enableWordWrapping = false;
         tutorialKeyLabel.color = Highlight;
         tutorialTitle = Label("Title", tr, "", 40, TextAlignmentOptions.TopLeft);
         tutorialTitle.color = Highlight;
@@ -874,7 +876,7 @@ public class GameUI : MonoBehaviour
         }
 
         walletHint.text = GamepadSupport.UsingGamepad
-            ? "D-pad: navegar     B / Select: fechar"
+            ? $"D-pad: navegar     {GamepadSupport.East} / {GamepadSupport.SelectButton}: fechar"
             : "Setas / WASD: navegar     Tab / I / Esc: fechar";
     }
 

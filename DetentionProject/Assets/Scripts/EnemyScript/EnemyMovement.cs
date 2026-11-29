@@ -262,7 +262,7 @@ public abstract class EnemyMovement : MonoBehaviour
             if (animator != null) animator.enabled = true;
         }
 
-        if (!engaged && distance <= chaseRadius)
+        if (!engaged && distance <= chaseRadius && !LongWayAround())
         {
             state = State.Engage;
             if (!directChase) EnemyCoordinator.Join(this, IsRanged); // gárgula não ocupa lugar no cerco
@@ -314,6 +314,13 @@ public abstract class EnemyMovement : MonoBehaviour
     {
         Vector3 player = target.position;
 
+        // Do outro lado de um muro/penhasco: espera olhando, em vez de sair correndo para dar a volta
+        if (LongWayAround())
+        {
+            agent.isStopped = true;
+            return;
+        }
+
         if (IsRanged)
         {
             // Mantém distância: se o player chegou perto, foge para longe dele
@@ -323,7 +330,7 @@ public abstract class EnemyMovement : MonoBehaviour
             agent.speed = baseSpeed * speedMul * (distance < 3f ? 1.1f : 0.7f);
             if (Time.time < holdUntil) { agent.isStopped = true; return; }
             agent.isStopped = false;
-            MoveTo(goal + Strafe(player, 0.8f));
+            MoveTo(InFrontOfWalls(player, goal + Strafe(player, 0.8f)));
             return;
         }
 
@@ -345,19 +352,27 @@ public abstract class EnemyMovement : MonoBehaviour
         agent.speed = baseSpeed * speedMul * (toSlot > 1.2f || distance > 4f ? 0.95f : 0.5f) * SpeedPulse;
         agent.isStopped = false;
 
-        // Se a posição está do outro lado, dá a volta pelo anel (não passa na frente da espada)
         Vector2 me = transform.position - player, slotDir = slot - player;
+        float ring = EnemyCoordinator.MeleeRing + ringJitter;
         float myAngle = Mathf.Atan2(me.y, me.x);
         float diff = Mathf.DeltaAngle(myAngle * Mathf.Rad2Deg, Mathf.Atan2(slotDir.y, slotDir.x) * Mathf.Rad2Deg) * Mathf.Deg2Rad;
         Vector3 dest = slot;
-        if (Mathf.Abs(diff) > 0.9f)
+        if (distance > ring + 1.3f) dest = player + (Vector3)(me.normalized * ring); // longe: chega perto primeiro, pelo lado em que está
+        else if (Mathf.Abs(diff) > 0.9f)
         {
+            // A posição está do outro lado: dá a volta pelo anel (não passa na frente da espada)
             float a = myAngle + Mathf.Sign(diff) * 0.8f;
-            float r = Mathf.Max(EnemyCoordinator.MeleeRing + ringJitter, me.magnitude);
-            dest = player + new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f) * r;
+            dest = player + new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f) * ring;
         }
         else if (toSlot < 0.7f) dest = slot + Strafe(player, 0.6f);
-        MoveTo(dest);
+
+        // O player veio para cima: não recua junto com ele (parecia que fugia). Só anda de lado...
+        Vector2 toDest = dest - player;
+        if (distance < ring && toDest.magnitude > distance)
+            dest = player + (Vector3)(toDest.normalized * Mathf.Max(distance, 0.9f));
+        // ...e reage logo
+        if (distance < 1.5f) nextAttackTime = Mathf.Min(nextAttackTime, Time.time + 0.45f);
+        MoveTo(InFrontOfWalls(player, dest));
 
         bool ready = Time.time >= nextAttackTime && distance < EnemyCoordinator.MeleeRing + 1.2f;
         if (ready && EnemyCoordinator.TryTakeToken(this, false))
@@ -369,6 +384,45 @@ public abstract class EnemyMovement : MonoBehaviour
         Vector2 toMe = (transform.position - player).normalized;
         Vector2 side = new Vector2(-toMe.y, toMe.x) * strafeSign;
         return (Vector3)(side * amount * (0.6f + 0.4f * Mathf.Sin(Time.time * 1.7f + ringJitter * 10f)));
+    }
+
+    private float nextDetourCheck;
+    private bool longWay;
+    private static NavMeshPath detourPath;
+    /// <summary>Teste automático: inimigo esperando atrás de um muro.</summary>
+    public bool WaitingBehindWall => longWay;
+
+    /// <summary>O caminho até o player é muito maior que a distância? (há um muro entre os dois)</summary>
+    private bool LongWayAround()
+    {
+        if (Time.time < nextDetourCheck) return longWay;
+        nextDetourCheck = Time.time + Random.Range(0.3f, 0.45f);
+        longWay = false;
+        // A posição do agent fica fora do plano da malha (z): o Raycast só funciona a partir de um ponto dela
+        if (!NavMesh.SamplePosition(agent.nextPosition, out NavMeshHit mine, 1.5f, NavMesh.AllAreas)) return false;
+        if (!NavMesh.SamplePosition(target.position, out NavMeshHit at, 1.5f, NavMesh.AllAreas)) return false;
+        Vector3 from = mine.position, to = at.position;
+        if (!NavMesh.Raycast(from, to, out _, NavMesh.AllAreas)) return false; // caminho livre
+        if (detourPath == null) detourPath = new NavMeshPath();
+        if (!NavMesh.CalculatePath(from, to, NavMesh.AllAreas, detourPath) || detourPath.status != NavMeshPathStatus.PathComplete)
+            return longWay = true;
+        float length = 0f;
+        Vector3[] corners = detourPath.corners;
+        for (int i = 1; i < corners.Length; i++) length += Vector2.Distance(corners[i - 1], corners[i]);
+        return longWay = length > Vector2.Distance(from, to) * 2f + 4f;
+    }
+
+    /// <summary>
+    /// Traz o destino para o lado de cá da parede. Em lugar apertado a posição em volta do player caía
+    /// atrás de um muro: o caminho até ela dava uma volta enorme e o inimigo saía correndo para longe.
+    /// </summary>
+    private static Vector3 InFrontOfWalls(Vector3 player, Vector3 goal)
+    {
+        if (!NavMesh.SamplePosition(player, out NavMeshHit at, 1.2f, NavMesh.AllAreas)) return player;
+        goal.z = at.position.z;
+        if (!NavMesh.Raycast(at.position, goal, out NavMeshHit wall, NavMesh.AllAreas)) return goal;
+        Vector3 back = at.position - wall.position;
+        return wall.position + Vector3.ClampMagnitude(back, 0.1f);
     }
 
     private void MoveTo(Vector3 goal)
@@ -405,7 +459,7 @@ public abstract class EnemyMovement : MonoBehaviour
         {
             Feints++; TotalFeints++;
             EnemyCoordinator.ReleaseToken(this);
-            Recover(0.5f, 1.6f);
+            Recover(0.4f, 0.9f);
             action = null;
             yield break;
         }
@@ -438,7 +492,7 @@ public abstract class EnemyMovement : MonoBehaviour
         Vector2 away = ((Vector2)(transform.position - target.position)).normalized;
         float turn = Random.Range(30f, 60f) * strafeSign * Mathf.Deg2Rad;
         Vector2 diag = new Vector2(away.x * Mathf.Cos(turn) - away.y * Mathf.Sin(turn), away.x * Mathf.Sin(turn) + away.y * Mathf.Cos(turn));
-        recoverPoint = transform.position + (Vector3)(diag * 2.2f);
+        recoverPoint = InFrontOfWalls(transform.position, transform.position + (Vector3)(diag * 1.7f));
         agent.speed = baseSpeed * speedMul * 0.8f;
         nextRepath = 0f;
     }
@@ -460,7 +514,7 @@ public abstract class EnemyMovement : MonoBehaviour
             // Dois golpes seguidos: recua para longe e deixa outro tentar
             recentHits = 0;
             TotalRetreats++;
-            Recover(1f, 1.6f);
+            Recover(0.7f, 1.1f);
             nextAttackTime += 0.8f;
             return;
         }

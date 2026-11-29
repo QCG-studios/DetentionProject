@@ -54,24 +54,24 @@ public static class MechanicTutorial
         switch (mechanic)
         {
             case Mechanic.Attack:
-                key = a != null ? a.keyAttack : null; gamepad = "RB"; title = "Atacar";
-                text = GamepadSupport.Prompt("Clique para golpear na direção do mouse.", "Aperte RB para golpear; mire com o analógico direito.") +
+                key = a != null ? a.keyAttack : null; gamepad = GamepadSupport.RightShoulder; title = "Atacar";
+                text = GamepadSupport.Prompt("Clique para golpear na direção do mouse.", $"Aperte {GamepadSupport.RightShoulder} para golpear; mire com o analógico direito.") +
                        "\nO golpe avança um pouco e gruda no inimigo mais próximo.";
                 break;
             case Mechanic.Coffee:
-                key = a != null ? a.keyUseItem : null; gamepad = "Y"; title = "Beber café";
+                key = a != null ? a.keyUseItem : null; gamepad = GamepadSupport.North; title = "Beber café";
                 text = "Recupera vida aos poucos. Enquanto bebe você fica mais lento e não ataca.\nAs cargas voltam ao descansar numa cafeteira.";
                 break;
             case Mechanic.Fireball:
-                key = a != null ? a.keyUltimate : null; gamepad = "RT"; title = "Bola de fogo";
+                key = a != null ? a.keyUltimate : null; gamepad = GamepadSupport.RightTrigger; title = "Bola de fogo";
                 text = "Lança uma bola de fogo na direção da mira.\nDepois de usar, espere o ícone do foguinho no HUD encher de novo.";
                 break;
             case Mechanic.Orbs:
-                key = a != null ? a.keyOrb : null; gamepad = "LB"; title = "Orbe azul";
+                key = a != null ? a.keyOrb : null; gamepad = GamepadSupport.LeftStick; title = "Orbe azul";
                 text = "Solta uma explosão em volta de você que afasta os inimigos e apaga os tiros deles (não causa dano).\nOs orbes do HUD só recarregam ao descansar numa cafeteira.";
                 break;
             case Mechanic.PushRocks:
-                key = a != null ? a.keyInteract : null; gamepad = "X"; title = "Empurrar pedras";
+                key = a != null ? a.keyInteract : null; gamepad = GamepadSupport.West; title = "Empurrar pedras";
                 text = "Com o Núcleo do Golem, chegue perto das pedras que bloqueiam o caminho e interaja para empurrá-las.";
                 break;
         }

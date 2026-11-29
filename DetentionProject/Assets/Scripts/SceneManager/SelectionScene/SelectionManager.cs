@@ -265,7 +265,7 @@ public class SelectionsManager : MonoBehaviour
         lastGamepad = GamepadSupport.UsingGamepad;
         hint.text = GamepadSupport.Prompt(
             "A / D ou setas: escolher     Enter ou clique: confirmar     Esc: voltar",
-            "Analógico: escolher     A: confirmar     B: voltar");
+            $"Analógico: escolher     {GamepadSupport.South}: confirmar     {GamepadSupport.East}: voltar");
     }
 
     private void Load(string playerName)
