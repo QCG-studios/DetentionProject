@@ -79,12 +79,12 @@ public class QuestMarker : MonoBehaviour
         switch (npc)
         {
             case QuestNpc.Alice: return d.aliceStep != AliceStep.Done;
-            case QuestNpc.Laura: return d.aliceStep == AliceStep.Done && d.lauraQuest != QuestState.Done;
+            case QuestNpc.Laura: return d.aliceStep == AliceStep.Done && (d.lauraQuest != QuestState.Done || (!d.lauraGaveOrb && d.orbsOwned < GameProgress.OrbsMax));
             case QuestNpc.Ronalda: return d.ronaldaQuest != QuestState.Done;
             case QuestNpc.Bruno: return !d.hasAmulet;
             case QuestNpc.Gabriela: return d.aliceStep == AliceStep.Done && (d.gabrielaStep == GabrielaStep.NotStarted || d.gabrielaStep == GabrielaStep.Report);
             case QuestNpc.Marcelo: return d.gabrielaStep == GabrielaStep.FindMarcelo;
-            case QuestNpc.Otto: return d.gabrielaStep == GabrielaStep.Done && !d.ottoGaveOrbs;
+            case QuestNpc.Otton: return !d.ottoGaveOrbs;
         }
         return false;
     }

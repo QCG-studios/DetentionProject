@@ -61,6 +61,8 @@ public abstract class EnemyMovement : MonoBehaviour
     private int recentHits;
     private float holdUntil;
     private bool sleeping;
+    private bool frozen;
+    private bool hasHome;
 
     // Personalidade
     private float speedMul, waitMin, waitMax, feintChance, ringJitter;
@@ -113,7 +115,7 @@ public abstract class EnemyMovement : MonoBehaviour
     {
         initialized = true;
         baseSpeed = agent.speed; // o SlimeMovement já sorteou a dele no Start
-        home = transform.position;
+        CaptureHome();
         baseScale = transform.localScale;
         if (sprite != null) baseColor = sprite.color;
         speedMul = Random.Range(0.88f, 1.1f);
@@ -133,6 +135,82 @@ public abstract class EnemyMovement : MonoBehaviour
         ResetLook();
     }
 
+    /// <summary>Guarda o lugar original (para rondar e para voltar quando o player descansa).</summary>
+    protected void CaptureHome()
+    {
+        if (hasHome) return;
+        hasHome = true;
+        home = transform.position;
+    }
+
+    /// <summary>
+    /// Player descansou na cafeteira: todos os inimigos comuns vivos voltam ao lugar original e param
+    /// de lutar; os tiros no ar somem.
+    /// </summary>
+    public static void ReturnAllHome()
+    {
+        foreach (EnemyMovement e in FindObjectsOfType<EnemyMovement>()) e.ReturnHome();
+        foreach (EnemyBullet b in FindObjectsOfType<EnemyBullet>()) Destroy(b.gameObject);
+    }
+
+    protected virtual void ReturnHome()
+    {
+        EnemyLife l = GetComponent<EnemyLife>();
+        if (!hasHome || !enabled || dead || (l != null && l.IsDefeated) || GetComponent<BossController>() != null) return;
+        if (action != null) { StopCoroutine(action); action = null; }
+        EnemyCoordinator.Leave(this);
+        ResetLook();
+        state = State.Wander;
+        contactUntil = 0f;
+        recentHits = 0;
+        nextWander = Time.time + Random.Range(1f, 3f);
+        nextAttackTime = Time.time + Random.Range(0.6f, 1.4f);
+        if (EnsureNavMesh())
+        {
+            AgentPush.Teleport(agent, home);
+            agent.isStopped = sleeping || frozen;
+        }
+        else transform.position = home;
+        if (rigidbody2D != null && rigidbody2D.bodyType != RigidbodyType2D.Static) rigidbody2D.velocity = Vector2.zero;
+    }
+
+    /// <summary>
+    /// Congela (para no lugar, cancela o golpe e trava a animação) enquanto o player conversa.
+    /// Devolve true se está congelado.
+    /// </summary>
+    protected bool HandleFreeze()
+    {
+        if (EnemyFreeze.Active)
+        {
+            if (!frozen)
+            {
+                frozen = true;
+                contactUntil = 0f;
+                if (action != null)
+                {
+                    StopCoroutine(action);
+                    action = null;
+                    ResetLook();
+                    state = State.Engage;
+                }
+                EnemyCoordinator.ReleaseToken(this);
+                if (animator != null) animator.speed = 0f;
+            }
+            if (EnsureNavMesh() && agent.updatePosition) { agent.isStopped = true; agent.velocity = Vector3.zero; }
+            return true;
+        }
+        if (frozen)
+        {
+            frozen = false;
+            if (animator != null) animator.speed = 1f;
+            if (EnsureNavMesh()) agent.isStopped = sleeping;
+            // Não ataca no mesmo instante em que a conversa acaba
+            nextAttackTime = Mathf.Max(nextAttackTime, Time.time + Random.Range(0.7f, 1.3f));
+            holdUntil = 0f;
+        }
+        return false;
+    }
+
     private EnemyLife life;
     private bool dead;
 
@@ -141,6 +219,7 @@ public abstract class EnemyMovement : MonoBehaviour
     {
         dead = true;
         contactUntil = 0f;
+        if (frozen && animator != null) animator.speed = 1f; // a animação de morte precisa tocar
         if (action != null) { StopCoroutine(action); action = null; }
         EnemyCoordinator.Leave(this);
         ResetLook();
@@ -152,6 +231,7 @@ public abstract class EnemyMovement : MonoBehaviour
         if (dead) return;
         if (life == null) life = GetComponent<EnemyLife>();
         if (life != null && life.IsDefeated) { StopForDeath(); return; }
+        if (HandleFreeze()) return;
         if (!EnsureNavMesh()) return;
         if (!agent.updatePosition)
         {

@@ -128,6 +128,8 @@ public class GameUI : MonoBehaviour
     public bool IsDialogueOpen => dialogueOpen;
     public bool IsWalletOpen => walletRoot != null && walletRoot.activeSelf;
     /// <summary>Algo modal aberto (o menu de pausa não deve abrir por cima).</summary>
+    /// <summary>Conversa, tutorial ou cutscene de item (sem contar a Carteira).</summary>
+    public static bool IsTalkingOrCutscene => (instance != null && (instance.IsDialogueOpen || instance.IsTutorialOpen)) || ItemCutscene.IsPlaying;
     public static bool IsAnyModalOpen => instance != null && (instance.IsWalletOpen || instance.IsDialogueOpen || instance.IsTutorialOpen || ItemCutscene.IsPlaying);
 
     // =====================================================================

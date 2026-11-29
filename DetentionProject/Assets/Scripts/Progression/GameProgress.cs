@@ -48,14 +48,14 @@ public class ProgressData
     public bool hasHoneyCrown;   // Coroa de Favos: cura ao derrotar inimigos
     public bool hasGolemCore;    // Núcleo do Golem: empurra as pedras que bloqueiam a Floresta Rosa
     public bool hasDragonSkull;  // Crânio de Dragão: troféu final
-    public bool hasCoffee;       // Caneca de Café: cura (cargas recuperadas na escola / ao morrer)
+    public bool hasCoffee;       // Caneca de Café: cura, dada pela Alice (cargas recuperadas na cafeteira / ao morrer)
     public int coffeeCharges;
     public bool hasPudim;        // Prato de Pudim: +velocidade
     public bool hasCandyBag;     // Pão de Queijo da Laura (item de quest)
     public bool hasAmulet;       // Amuleto do Piromante: libera a bola de fogo
 
     // Orbes azuis (TCC 3.4.7, HUD "Esferas"): explosão que afasta os inimigos.
-    // Até 3, ganhos na missão da Gabriela; as cargas voltam ao descansar numa cafeteira.
+    // Até 5: 3 da missão da Gabriela, 1 da Laura e 1 do Otton; as cargas voltam ao descansar numa cafeteira.
     public int orbsOwned;
     public int orbCharges;
 
@@ -72,9 +72,12 @@ public class ProgressData
     public int lauraQuest;
     public int lauraSlimeKills;
     public int ronaldaQuest;
-    public int ronaldaSlimeKills;
+    public int ronaldaGargoyleKills;
     public int gabrielaStep;      // ver GabrielaStep
-    public bool ottoGaveOrbs;     // Otto (Caverna) deu os 2 orbes restantes
+    public bool ottoGaveOrbs;     // Otton (Caverna) deu o orbe da missão dos slimes
+    public int ottonQuest;
+    public int ottonSlimeKills;
+    public bool lauraGaveOrb;     // Laura deu o orbe da missão do pão de queijo
     public int marceloSlimeKills;
 
     public bool gameFinished;
@@ -100,9 +103,10 @@ public static class GameProgress
 {
     public const int AliceSlimes = 3;
     public const int LauraSlimesNeeded = 8;
-    public const int RonaldaSlimesNeeded = 15;
+    public const int RonaldaGargoylesNeeded = 10;
+    public const int OttonSlimes = 10;
     public const int MarceloSlimes = 4;
-    public const int OrbsMax = 5;        // 3 da missão da Gabriela + 2 do Otto
+    public const int OrbsMax = 5;        // 3 da missão da Gabriela + 1 da Laura + 1 do Otton
     public const int OrbsFromGabriela = 3;
     /// <summary>Cargas máximas do café: 2 no começo, +1 por chefe do campus derrotado (como o frasco de Estus).</summary>
     public static int CoffeeMaxCharges => 2 + (Data.golemDefeated ? 1 : 0) + (Data.queenBeeDefeated ? 1 : 0);
@@ -138,6 +142,13 @@ public static class GameProgress
         }
 
         if (data == null) data = new ProgressData();
+
+        // Save antigo, de quando o café era da Laura: quem já terminou a missão da Alice recebe a caneca
+        if (data.aliceStep == AliceStep.Done && !data.hasCoffee)
+        {
+            data.hasCoffee = true;
+            data.coffeeCharges = CoffeeMaxCharges;
+        }
     }
 
     public static void Save()
@@ -272,9 +283,13 @@ public static class GameProgress
         else if (d.gabrielaStep == GabrielaStep.Report)
             s += "Extra: conte para a Gabriela que o Marcelo está bem\n";
         if (d.ronaldaQuest == QuestState.Active)
-            s += $"Extra: gosmas para a Ronalda ({d.ronaldaSlimeKills}/{RonaldaSlimesNeeded})\n";
+            s += $"Extra: gárgulas para a Ronalda ({d.ronaldaGargoyleKills}/{RonaldaGargoylesNeeded})\n";
         else if (d.ronaldaQuest == QuestState.ReadyToTurnIn)
-            s += "Extra: entregue as gosmas para a Ronalda\n";
+            s += "Extra: entregue os pedaços de gárgula para a Ronalda\n";
+        if (d.ottonQuest == QuestState.Active)
+            s += $"Extra: slimes para o desafio do Otton ({d.ottonSlimeKills}/{OttonSlimes})\n";
+        else if (d.ottonQuest == QuestState.ReadyToTurnIn)
+            s += "Extra: volte para o Otton (Caverna)\n";
         return s.TrimEnd('\n');
     }
 }

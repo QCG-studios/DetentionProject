@@ -7,7 +7,8 @@ public enum ProgressRequirement
     GolemCore,
     QueenBeeDefeated,
     GolemDefeated,
-    CampusBossesDefeated
+    CampusBossesDefeated,
+    NoBossFight            // aberta só quando não há luta de chefe acontecendo (saídas das arenas)
 }
 
 /// <summary>
@@ -86,6 +87,7 @@ public class ProgressLock : MonoBehaviour
             case ProgressRequirement.QueenBeeDefeated: return d.queenBeeDefeated;
             case ProgressRequirement.GolemDefeated: return d.golemDefeated;
             case ProgressRequirement.CampusBossesDefeated: return GameProgress.CampusBossesDefeated;
+            case ProgressRequirement.NoBossFight: return !BossController.FightRunning;
         }
         return true;
     }

@@ -36,7 +36,7 @@ public class RangedEnemyAttack : EnemyAttack
             player = GameObject.FindGameObjectWithTag("Player");
             if (player == null) return;
         }
-        if (shooting) return;
+        if (shooting || EnemyFreeze.Active) return;
 
         float distance = Vector2.Distance(transform.position, player.transform.position);
         if (distance >= attackDistance) return;
@@ -57,10 +57,18 @@ public class RangedEnemyAttack : EnemyAttack
         Color baseColor = sprite != null ? sprite.color : Color.white;
         for (float t = 0; t < 0.4f; t += Time.deltaTime)
         {
+            if (EnemyFreeze.Active) break; // o player começou a conversar: desiste do tiro
             if (sprite != null) sprite.color = Color.Lerp(baseColor, new Color(1f, 0.9f, 0.4f, baseColor.a), Mathf.PingPong(t * 10f, 1f));
             yield return null;
         }
         if (sprite != null) sprite.color = baseColor;
+        if (EnemyFreeze.Active)
+        {
+            if (movement != null) EnemyCoordinator.ReleaseToken(movement);
+            timer = 0f;
+            shooting = false;
+            yield break;
+        }
 
         if (_animator != null) _animator.SetTrigger("Attack");
         Shoot();

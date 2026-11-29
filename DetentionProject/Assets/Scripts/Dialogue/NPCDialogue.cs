@@ -21,6 +21,10 @@ public class NPCDialogue : MonoBehaviour {
     public PlayerInputReader playerInput;
 
     public bool isInConversation = false;
+
+    private static NPCDialogue current;
+    /// <summary>Alguma conversa do sistema original aberta agora (congela os inimigos).</summary>
+    public static bool AnyInConversation => current != null && current.isInConversation && current.isActiveAndEnabled;
     protected bool showingSecondaryScreen;
     protected bool showPlayer;
     protected bool isPlayerChoosing;
@@ -95,7 +99,7 @@ public class NPCDialogue : MonoBehaviour {
         // Sobe até a raiz da instância do NPC (ex.: "Marcelo Variant"), sem passar de grupos como "#NPCs"
         Transform t = transform;
         while (t.parent != null && !t.parent.name.StartsWith("#") && !t.name.Contains("Variant")) t = t.parent;
-        return t.name.Replace(" Variant", "").Replace("(Clone)", "").Trim();
+        return NpcNameLabel.DisplayName(t.name);
     }
 
     public void StartConversation() {
@@ -104,6 +108,7 @@ public class NPCDialogue : MonoBehaviour {
         if (!isInConversation) { 
             DialogueSystem.ResetConversation();
             isInConversation = true;
+            current = this;
             (showPlayer ? PlayerContainer : NpcContainer).SetActive(true);
             if (playerInput != null) playerInput.DisablePlayerAction();
         }
@@ -199,7 +204,7 @@ public class NPCDialogue : MonoBehaviour {
                 textToShow = DialogueSystem.ProgressNpc();
                 if (currentActor != null && NpcName != null && !string.IsNullOrEmpty(currentActor.Name))
                 {
-                    NpcName.text = currentActor.Name;
+                    NpcName.text = NpcNameLabel.DisplayName(currentActor.Name); // ex.: "Otto" no diálogo -> Otton
                 }
             }
             else

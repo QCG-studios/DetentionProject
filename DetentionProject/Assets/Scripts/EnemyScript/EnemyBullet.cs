@@ -12,6 +12,8 @@ public class EnemyBullet : MonoBehaviour
     [SerializeField] private float maxDistance;
     [SerializeField] private List<string> tags;
 
+    private bool frozen;
+    private Vector2 frozenVelocity;
     private bool hasLaunchDirection;
     private AudioClip launchSound;
     private bool silent;
@@ -33,6 +35,18 @@ public class EnemyBullet : MonoBehaviour
         hasLaunchDirection = true;
         launchDirection = direction.normalized;
         if (newSpeed > 0) speed = newSpeed;
+    }
+
+    private bool hasMotion;
+    private float turnPerSecond, acceleration, lifeLeft;
+
+    /// <summary>Curva (graus/s) e aceleração, para os padrões do Diretor.</summary>
+    public void SetMotion(float turnDegreesPerSecond, float accel)
+    {
+        hasMotion = true;
+        turnPerSecond = turnDegreesPerSecond;
+        acceleration = accel;
+        lifeLeft = 7f; // curvando, ele pode nunca se afastar o bastante para sumir sozinho
     }
 
     void Start()
@@ -65,6 +79,23 @@ public class EnemyBullet : MonoBehaviour
 
     void Update()
     {
+        // Conversa/cutscene: o tiro fica parado no ar e depois continua
+        if (rigidBody != null && EnemyFreeze.Active != frozen)
+        {
+            frozen = !frozen;
+            if (frozen) { frozenVelocity = rigidBody.velocity; rigidBody.velocity = Vector2.zero; }
+            else rigidBody.velocity = frozenVelocity;
+        }
+        if (hasMotion && !frozen && rigidBody != null)
+        {
+            lifeLeft -= Time.deltaTime;
+            if (lifeLeft <= 0f) { Destroy(gameObject); return; }
+            Vector2 v = rigidBody.velocity;
+            float newSpeed = Mathf.Clamp(v.magnitude + acceleration * Time.deltaTime, 0.5f, 9f);
+            v = (Vector2)(Quaternion.Euler(0f, 0f, turnPerSecond * Time.deltaTime) * v.normalized) * newSpeed;
+            rigidBody.velocity = v;
+            transform.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(-v.y, -v.x) * Mathf.Rad2Deg - 90f);
+        }
         distance = Vector2.Distance(startPosition, transform.position);
         if (distance > 20)
         {

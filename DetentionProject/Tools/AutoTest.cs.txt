@@ -189,6 +189,11 @@ public class AutoTest : MonoBehaviour
         if (name == "pausa") yield return ScenarioPause();
         if (name == "portas") yield return ScenarioDoors();
         if (name == "ia") yield return ScenarioAI();
+        if (name == "diretor") yield return ScenarioDirector();
+        if (name == "missoes") yield return ScenarioQuests();
+        if (name == "mapas") yield return ScenarioMaps();
+        if (name == "descanso") yield return ScenarioRest();
+        if (name == "arena") yield return ScenarioArena();
         if (name == "vida") yield return ScenarioHealth();
         if (name == "parede") yield return ScenarioWall();
         if (name == "slime") yield return ScenarioSlime();
@@ -361,7 +366,7 @@ public class AutoTest : MonoBehaviour
         int cs = 0;
         foreach (EnemyMovement e in FindObjectsOfType<EnemyMovement>())
             if (e.name.StartsWith("Slime da Caverna")) { cs++; Log("   " + e.name + " em " + e.transform.position + " naMalha=" + e.GetComponent<UnityEngine.AI.NavMeshAgent>().isOnNavMesh); }
-        GameObject otto = FindByName("Otto");
+        GameObject otto = FindByName("Otton");
         Log($"Caverna: {cs} slimes espalhados; Otto {(otto != null ? otto.transform.position.ToString() : "NAO")}");
         if (otto != null) { Teleport(otto.transform.position + new Vector3(0, -1.5f, 0)); yield return Wait(1f); yield return Shot("otto_caverna"); }
 
@@ -612,6 +617,378 @@ public class AutoTest : MonoBehaviour
             return true;
         }
         return false;
+    }
+
+    private static Vector3 HomeOf(EnemyMovement e) =>
+        (Vector3)typeof(EnemyMovement).GetField("home", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(e);
+
+    // Congelar na conversa, voltar ao lugar ao descansar, café da Alice e orbe da Laura
+    private IEnumerator ScenarioRest()
+    {
+        ProgressData d = GameProgress.Data;
+        d.aliceStep = AliceStep.Report; d.aliceSlimeKills = 3; d.hasCoffee = false; d.coffeeCharges = 0; d.lauraQuest = QuestState.NotStarted;
+        d.lauraGaveOrb = false; d.orbsOwned = 0; d.orbCharges = 0;
+        GameProgress.Save();
+        SaveManager.SavePlayerData(new PlayerData(null, true));
+        yield return LoadScene(Loader.Scene.FirstFloor);
+        yield return TalkToNpc("Alice", "alice_report");
+        yield return AdvanceUntilTutorial();
+        yield return Shot("alice_cafe");
+        yield return AdvanceAll();
+        Log($"ALICE: passo={d.aliceStep} cafe={d.hasCoffee} cargas={d.coffeeCharges} orbes={d.orbsOwned}");
+
+        yield return LoadScene(Loader.Scene.EastCampus, 1);
+        GameObject laura = null;
+        foreach (QuestGiver g in FindObjectsOfType<QuestGiver>()) if (g.npc == QuestNpc.Laura) laura = g.gameObject;
+        Cafeteria caf = FindObjectOfType<Cafeteria>();
+        foreach (EnemyMovement e in FindObjectsOfType<EnemyMovement>())
+            if (Vector2.Distance(e.transform.position, laura.transform.position) < 9f) Destroy(e.gameObject);
+        var mine = new List<EnemyMovement>();
+        Vector3[] off = { new Vector3(4, -2, 0), new Vector3(-5, -3, 0), new Vector3(1, -6, 0), new Vector3(5, -5, 0) };
+        for (int i = 0; i < off.Length; i++)
+        {
+            GameObject pf = i == 3 ? ProgressionAssets.Instance.queenMinionPrefab : ProgressionAssets.Instance.slimePrefab;
+            Vector3 pos = laura.transform.position + off[i];
+            if (UnityEngine.AI.NavMesh.SamplePosition(pos, out UnityEngine.AI.NavMeshHit h, 4f, UnityEngine.AI.NavMesh.AllAreas)) pos = new Vector3(h.position.x, h.position.y, 0);
+            GameObject go = Instantiate(pf, pos, Quaternion.identity);
+            SceneManager.MoveGameObjectToScene(go, SceneManager.GetActiveScene());
+            mine.Add(go.GetComponent<EnemyMovement>());
+        }
+        Teleport(laura.transform.position + new Vector3(0, -1.3f, 0));
+        yield return Wait(2.5f);
+        HealPlayer();
+        foreach (EnemyMovement e in mine) if (e != null) Log($"   {e.name}: {e.StateName} longe de casa {Vector2.Distance(HomeOf(e), e.transform.position):0.00}");
+        for (int i = 0; i < 4 && !GameUI.Instance.IsDialogueOpen; i++) { yield return Press(Key.E); yield return Wait(0.2f); }
+        Log($"conversa aberta={GameUI.Instance.IsDialogueOpen} congelado={EnemyFreeze.Active}");
+        yield return Wait(0.5f);
+        var at = new Dictionary<EnemyMovement, Vector3>();
+        foreach (EnemyMovement e in mine) if (e != null) at[e] = e.transform.position;
+        int hp = Player.GetComponent<PlayerLife>().CurrentHealth;
+        var bl = new Dictionary<EnemyBullet, Vector3>();
+        foreach (EnemyBullet b in FindObjectsOfType<EnemyBullet>()) bl[b] = b.transform.position;
+        float worst = 0f, worstB = 0f;
+        for (float t = 0; t < 3f; t += Time.deltaTime)
+        {
+            foreach (var kv in at) if (kv.Key != null) worst = Mathf.Max(worst, Vector2.Distance(kv.Value, kv.Key.transform.position));
+            foreach (var kv in bl) if (kv.Key != null) worstB = Mathf.Max(worstB, Vector2.Distance(kv.Value, kv.Key.transform.position));
+            yield return null;
+        }
+        yield return Shot("congelados");
+        Log($"CONGELADOS 3 s: maior movimento={worst:0.000}; tiros={bl.Count} moveram {worstB:0.000}; vida {hp} -> {Player.GetComponent<PlayerLife>().CurrentHealth}");
+        yield return AdvanceAll();
+        yield return Wait(2f);
+        float moved = 0f;
+        foreach (var kv in at) if (kv.Key != null) moved = Mathf.Max(moved, Vector2.Distance(kv.Value, kv.Key.transform.position));
+        Log($"depois da conversa: congelado={EnemyFreeze.Active} voltaram a andar {moved:0.00}; quest Laura={d.lauraQuest}");
+
+        // Descansar
+        HealPlayer();
+        Teleport(caf.transform.position + new Vector3(0, -1.0f, 0));
+        yield return Wait(1.5f);
+        HealPlayer();
+        foreach (EnemyMovement e in mine) if (e != null) Log($"   antes: {e.name}: {e.StateName} longe de casa {Vector2.Distance(HomeOf(e), e.transform.position):0.00}");
+        yield return Press(Key.E);
+        yield return Wait(1.0f);
+        foreach (EnemyMovement e in mine) if (e != null) Log($"   descansando={Cafeteria.IsResting} {e.name}: {e.StateName} longe de casa {Vector2.Distance(HomeOf(e), e.transform.position):0.00}");
+        for (float t = 0; t < 4f && Cafeteria.IsResting; t += Time.unscaledDeltaTime) yield return null;
+        foreach (EnemyMovement e in mine) if (e != null) Log($"   DESCANSOU {e.name}: {e.StateName} longe de casa {Vector2.Distance(HomeOf(e), e.transform.position):0.00} naMalha={e.GetComponent<UnityEngine.AI.NavMeshAgent>().isOnNavMesh}");
+        yield return Shot("descansou");
+        Teleport(laura.transform.position + new Vector3(0, -1.3f, 0));
+        yield return Wait(2f);
+        foreach (EnemyMovement e in mine) if (e != null) Log($"   2 s depois: {e.name}: {e.StateName} longe de casa {Vector2.Distance(HomeOf(e), e.transform.position):0.00}");
+        foreach (EnemyMovement e in mine) if (e != null) Destroy(e.gameObject);
+        yield return Wait(0.5f);
+
+        d.lauraQuest = QuestState.ReadyToTurnIn; d.hasCandyBag = true;
+        yield return TalkToNpc("Laura", "laura_orbe");
+        yield return AdvanceUntilTutorial();
+        yield return Shot("laura_orbe_tutorial");
+        yield return AdvanceAll();
+        Log($"LAURA: quest={d.lauraQuest} deuOrbe={d.lauraGaveOrb} orbes={d.orbsOwned} cargas={d.orbCharges} cafe={d.coffeeCharges}");
+        // Save antigo: Laura já tinha terminado
+        d.lauraGaveOrb = false;
+        yield return TalkToNpc("Laura", "laura_orbe_save_antigo");
+        yield return AdvanceAll();
+        Log($"LAURA (save antigo): deuOrbe={d.lauraGaveOrb} orbes={d.orbsOwned}");
+    }
+
+    // Avisos vermelhos e arena trancada
+    private IEnumerator HealLoop() { while (true) { HealPlayer(); yield return null; } }
+
+    private IEnumerator ScenarioArena()
+    {
+        StartCoroutine(HealLoop());
+        ProgressData d = GameProgress.Data;
+        d.aliceStep = AliceStep.Done; d.lauraQuest = QuestState.Done; d.queenBeeDefeated = d.golemDefeated = d.directorDefeated = false;
+        d.hasGolemCore = true;
+        GameProgress.Save();
+        SaveManager.SavePlayerData(new PlayerData(null, true));
+        var bosses = new (Loader.Scene scene, string name)[] { (Loader.Scene.QueenBeeBattle, "QueenBee"), (Loader.Scene.DirectorBattle, "Director"), (Loader.Scene.GolemBattle, "Golem") };
+        foreach (var (scene, bossName) in bosses)
+        {
+            yield return LoadScene(scene, 1);
+            GameObject boss = FindByName(bossName);
+            MapTransition exit = FindObjectOfType<MapTransition>();
+            Log($"{bossName}: player {Player.transform.position}, chefe {boss.transform.position} (distancia {Vector2.Distance(Player.transform.position, boss.transform.position):0.0}), saida {exit.transform.position}, luta={BossController.FightRunning}, destrancada={exit.GetComponent<ProgressLock>().IsUnlocked()}");
+            Vector3 inside = Player.transform.position;
+            ArenaGate gate = FindObjectOfType<ArenaGate>();
+            Teleport(gate.transform.position + new Vector3(0, -1.6f, 0));
+            yield return Wait(1f);
+            yield return Shot("entrada_aberta_" + bossName);
+            Log($"   na entrada (fora): luta={BossController.FightRunning}");
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(Key.W));
+            for (float t = 0; t < 4f && !BossController.FightRunning; t += Time.deltaTime) yield return null;
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
+            Log($"   entrou andando: luta={BossController.FightRunning} player em y={Player.transform.position.y - gate.transform.position.y:0.00} da entrada");
+            yield return Wait(0.8f);
+            yield return Shot("entrada_fechada_" + bossName);
+            foreach (float dx in new[] { -2.2f, 0f, 2.2f })
+            {
+                HealPlayer();
+                Teleport(gate.transform.position + new Vector3(Mathf.Clamp(dx, -1.2f, 1.2f), 3f, 0));
+                InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(Key.S));
+                yield return Wait(1.5f);
+                InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
+                yield return null;
+                Log($"   tentou sair (x {dx}): ficou em y={Player.transform.position.y - gate.transform.position.y:0.00} (dentro={Player.transform.position.y > gate.transform.position.y})");
+            }
+            Teleport(boss.transform.position + new Vector3(0, -5f, 0));
+            yield return Wait(1f);
+            Log($"   perto: luta={BossController.FightRunning} destrancada={exit.GetComponent<ProgressLock>().IsUnlocked()}");
+            HealPlayer();
+            yield return WalkInto(exit.gameObject, inside, "saida_" + bossName);
+            Log($"   SAIDA na luta: cena={SceneManager.GetActiveScene().name}");
+            BossLife bl = boss.GetComponent<BossLife>();
+            if (bossName != "Golem")
+            {
+                for (int phase = 0; phase < 2; phase++)
+                {
+                    if (phase == 1) { typeof(EnemyLife).GetField("currentHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(bl, 20f); yield return Wait(7f); }
+                    var count = new Dictionary<string, int>();
+                    for (float t = 0; t < (phase == 0 ? 5f : 40f); t += Time.unscaledDeltaTime)
+                    {
+                        HealPlayer();
+                        Vector3 at = boss.transform.position + new Vector3(0, -4f, 0);
+                        if (Vector2.Distance(Player.transform.position, boss.transform.position) > 9f) Teleport(at);
+                        if (GameObject.Find("AvisoDaInvestida") != null)
+                        {
+                            Vector3 stand = boss.transform.position + (Vector3)(Random.insideUnitCircle.normalized * Random.Range(3f, 5.5f)) + new Vector3(0, -1f, 0);
+                            if (UnityEngine.AI.NavMesh.SamplePosition(stand, out UnityEngine.AI.NavMeshHit nh, 3f, UnityEngine.AI.NavMesh.AllAreas)) stand = new Vector3(nh.position.x, nh.position.y, 0);
+                            if (stand.y < gate.transform.position.y + 2.5f) stand.y = gate.transform.position.y + 2.5f;
+                            float startDist = Vector2.Distance(boss.transform.position, stand);
+                            Teleport(stand);
+                            yield return Wait(0.3f);
+                            yield return Shot($"{bossName}_f{phase + 1}_investida");
+                            float near = 99f; Vector2 pc = Player.GetComponent<Collider2D>().bounds.center;
+                            for (float q = 0; q < 1.1f; q += Time.deltaTime)
+                            {
+                                near = Mathf.Min(near, Vector2.Distance(boss.GetComponent<Collider2D>().bounds.center, pc));
+                                yield return null;
+                            }
+                            t += 1.5f;
+                            Log($"   INVESTIDA fase {phase + 1}: player a {startDist:0.0}; o centro do chefe passou a {near:0.00} do centro dele");
+                        }
+                        foreach (string fx in new[] { "AvisoDoLeque", "AvisoDaRajada", "AvisoDoGolpe" })
+                        {
+                            GameObject g = GameObject.Find(fx);
+                            if (g == null) continue;
+                            count.TryGetValue(fx, out int n);
+                            count[fx] = n + 1;
+                            if (n < 2 || fx == "AvisoDoGolpe" && n < 3)
+                            {
+                                yield return Wait(0.28f);
+                                yield return Shot($"{bossName}_f{phase + 1}_{fx}");
+                            }
+                            yield return Wait(0.9f); t += 1.2f;
+                            break;
+                        }
+                        yield return null;
+                    }
+                    foreach (var kv in count) Log($"   fase {phase + 1}: {kv.Key} {kv.Value}x");
+                }
+            }
+            if (bossName == "Director") continue; // matar ele termina o jogo
+            for (float t = 0; t < 20f && bl != null && !bl.IsDead; t += Time.deltaTime) { HealPlayer(); bl.TakeDamage(3, Vector2.zero); yield return null; }
+            yield return Wait(0.5f);
+            int left = 0;
+            foreach (GameObject root in SceneManager.GetActiveScene().GetRootGameObjects()) if (root.name.StartsWith("Aviso")) left++;
+            Log($"   MORTO: luta={BossController.FightRunning} destrancada={exit.GetComponent<ProgressLock>().IsUnlocked()} avisos sobrando={left} tiros={FindObjectsOfType<EnemyBullet>().Length}");
+            for (int i = 0; i < 5; i++) { yield return Wait(1.5f); yield return AdvanceAll(); }
+            Teleport(gate.transform.position + new Vector3(0, 2f, 0));
+            yield return Wait(1f);
+            yield return Shot("entrada_livre_" + bossName);
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(Key.S));
+            yield return Wait(1.5f);
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
+            Log($"   entrada livre: player em y={Player.transform.position.y - gate.transform.position.y:0.00}");
+            Teleport(exit.GetComponent<Collider2D>().bounds.center);
+            yield return Wait(5f);
+            Log($"   SAIDA depois: cena={SceneManager.GetActiveScene().name}");
+        }
+    }
+
+    // Vista de cima das arenas, com uma grade de 10 em 10 unidades
+    private IEnumerator ScenarioMaps()
+    {
+        foreach (var (scene, bossName, garg) in new (Loader.Scene, string, bool)[] { (Loader.Scene.QueenBeeBattle, "QueenBee", false), (Loader.Scene.GolemBattle, "Golem", false), (Loader.Scene.DirectorBattle, "Director", false), (Loader.Scene.EastCampus, null, true), (Loader.Scene.UndergroundDungeon, null, true), (Loader.Scene.WestCampus, null, true), (Loader.Scene.PinkForest, null, true), (Loader.Scene.Cave, null, true) })
+        {
+            yield return LoadScene(scene, 1);
+            if (garg)
+            {
+                int g = 0, sl = 0, o = 0;
+                foreach (EnemyMovement e in FindObjectsOfType<EnemyMovement>()) { if (e.IsGargoyle) g++; else if (e.IsSlime) sl++; else o++; }
+                Log($"INIMIGOS {scene}: gargulas={g} slimes={sl} outros={o}");
+                continue;
+            }
+            GameObject boss = FindByName(bossName);
+            Vector3 b = boss.transform.position, pl = Player.transform.position;
+            MapTransition ex = FindObjectOfType<MapTransition>();
+            Bounds area = new Bounds(b, Vector3.one * 20f); area.Encapsulate(pl); area.Encapsulate(ex.transform.position); area.Expand(8f);
+            Log($"{bossName}: chefe {b} player {pl} saida {ex.GetComponent<Collider2D>().bounds} area {area}");
+            foreach (var brain in FindObjectsOfType<Cinemachine.CinemachineBrain>()) brain.enabled = false;
+            Camera cam = Camera.main;
+            foreach (var pp in cam.GetComponents<Behaviour>()) if (pp.GetType().Name.Contains("PixelPerfect")) pp.enabled = false;
+            cam.transform.position = new Vector3(area.center.x, area.center.y, -10f);
+            cam.orthographicSize = Mathf.Max(area.extents.y, area.extents.x * 9f / 16f);
+            GameObject grid = new GameObject("grade");
+            for (int x = -120; x <= 120; x += 10) { var r = BossFx.MakeSprite("g", BossFx.Pixel, new Vector3(x, area.center.y, 0), new Color(1, 1, x % 50 == 0 ? 0 : 1, 0.5f), BossFx.AirLayer, 900, grid.transform); r.transform.localScale = new Vector3(0.12f, 200, 1); }
+            for (int y = -120; y <= 120; y += 10) { var r = BossFx.MakeSprite("g", BossFx.Pixel, new Vector3(area.center.x, y, 0), new Color(1, 1, y % 50 == 0 ? 0 : 1, 0.5f), BossFx.AirLayer, 900, grid.transform); r.transform.localScale = new Vector3(260, 0.12f, 1); }
+            foreach (var l in FindObjectsOfType<UnityEngine.Rendering.Universal.Light2D>()) if (l.lightType == UnityEngine.Rendering.Universal.Light2D.LightType.Global) l.intensity = Mathf.Max(1f, l.intensity);
+            GameUI.Instance.gameObject.SetActive(false);
+            yield return Wait(0.5f);
+            Log($"   camera {cam.transform.position} tamanho {cam.orthographicSize} navmesh");
+            yield return Shot("mapa_" + bossName);
+            GameUI.Instance.gameObject.SetActive(true);
+        }
+    }
+
+    private IEnumerator KillAll(System.Func<EnemyMovement, bool> filter, int max)
+    {
+        int n = 0;
+        foreach (EnemyMovement e in FindObjectsOfType<EnemyMovement>())
+        {
+            if (e == null || !filter(e) || n >= max) continue;
+            n++;
+            EnemyLife l = e.GetComponent<EnemyLife>();
+            typeof(EnemyLife).GetField("currentHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(l, 1f);
+            l.TakeDamage(1, Vector2.zero);
+            HealPlayer();
+            yield return Wait(0.1f);
+        }
+        Log($"   mortos: {n}");
+        yield return Wait(1f);
+    }
+
+    // Ronalda (gárgulas) e Otton (slimes)
+    private IEnumerator ScenarioQuests()
+    {
+        ProgressData d = GameProgress.Data;
+        d.aliceStep = AliceStep.Done; d.hasCoffee = true; d.lauraQuest = QuestState.Active;
+        GameProgress.Save();
+        SaveManager.SavePlayerData(new PlayerData(null, true));
+        yield return LoadScene(Loader.Scene.EastCampus, 1);
+        yield return TalkToNpc("Ronalda", "ronalda_1");
+        yield return AdvanceAll();
+        Log($"RONALDA inicio: estado={d.ronaldaQuest} {d.ronaldaGargoyleKills} | {GameProgress.SideInfo()}");
+        yield return KillAll(e => e.IsGargoyle, 3);
+        yield return Shot("ronalda_contagem");
+        Log($"RONALDA meio: {d.ronaldaGargoyleKills} | laura={d.lauraSlimeKills}");
+        yield return KillAll(e => e.IsGargoyle, 20);
+        Log($"RONALDA campus limpo: {d.ronaldaGargoyleKills} estado={d.ronaldaQuest}");
+        if (d.ronaldaQuest == QuestState.Active)
+        {
+            yield return LoadScene(Loader.Scene.EastCampus, 1);
+            yield return KillAll(e => e.IsGargoyle, 10 - d.ronaldaGargoyleKills);
+            Log($"RONALDA 2a visita: {d.ronaldaGargoyleKills} estado={d.ronaldaQuest}");
+        }
+        yield return TalkToNpc("Ronalda", "ronalda_entrega");
+        yield return AdvanceAll();
+        Log($"RONALDA fim: estado={d.ronaldaQuest} pudim={d.hasPudim}");
+
+        yield return LoadScene(Loader.Scene.Cave, 1);
+        yield return TalkToNpc("Otton", "otton_1");
+        yield return AdvanceAll();
+        Log($"OTTON inicio: estado={d.ottonQuest} | {GameProgress.SideInfo()}");
+        yield return KillAll(e => e.IsSlime, 20);
+        Log($"OTTON caverna limpa: {d.ottonSlimeKills} estado={d.ottonQuest} laura={d.lauraSlimeKills}");
+        yield return LoadScene(Loader.Scene.SlimeCave, 1);
+        yield return KillAll(e => e.IsSlime, 10 - d.ottonSlimeKills);
+        Log($"OTTON caverna dos slimes: {d.ottonSlimeKills} estado={d.ottonQuest} laura={d.lauraSlimeKills}");
+        yield return LoadScene(Loader.Scene.Cave, 1);
+        yield return TalkToNpc("Otton", "otton_entrega");
+        yield return AdvanceUntilTutorial();
+        yield return Shot("otton_orbe");
+        yield return AdvanceAll();
+        Log($"OTTON fim: estado={d.ottonQuest} orbes={d.orbsOwned}");
+        yield return TalkToNpc("Otton", "otton_depois");
+        yield return AdvanceAll();
+    }
+
+    private IEnumerator TrackSkulls(Transform gate)
+    {
+        var seen = new Dictionary<SkullBehavior, float>();
+        while (true)
+        {
+            foreach (SkullBehavior k in FindObjectsOfType<SkullBehavior>())
+            {
+                var ag = k.GetComponent<UnityEngine.AI.NavMeshAgent>();
+                if (!seen.ContainsKey(k)) { seen[k] = 99f; float dm = 99f; foreach (Vector3 c in BossController.LastSummon) dm = Mathf.Min(dm, Vector2.Distance(c, k.transform.position)); Log($"   caveira nasceu em {k.transform.position} a {dm:0.00} do circulo"); }
+                if (seen[k] > 50f && k.transform.position.y < gate.position.y + 1f) { seen[k] = 0f; Log($"   caveira passou para fora: {k.transform.position} next={ag.nextPosition} dest={ag.destination} player={Player.transform.position}"); }
+            }
+            yield return null;
+        }
+    }
+
+    // Cada padrão do Diretor: prints, tiros simultâneos, acertos num player parado e num que desvia, e desempenho
+    private IEnumerator ScenarioDirector()
+    {
+        ProgressData d = GameProgress.Data;
+        d.aliceStep = AliceStep.Done; d.golemDefeated = d.queenBeeDefeated = true; d.hasGolemCore = true;
+        GameProgress.Save();
+        SaveManager.SavePlayerData(new PlayerData(null, true));
+        yield return LoadScene(Loader.Scene.DirectorBattle, 1);
+        GameObject boss = FindByName("Director");
+        BossLife bl = boss.GetComponent<BossLife>();
+        ArenaGate gate = FindObjectOfType<ArenaGate>();
+        StartCoroutine(TrackSkulls(gate.transform));
+        Teleport(boss.transform.position + new Vector3(0, -5f, 0));
+        Vector3 spot = Player.transform.position;
+        PlayerLife pl = Player.GetComponent<PlayerLife>();
+        yield return Wait(2f);
+        string[] names = { "leques", "espiral", "aneis3", "teleportes", "espiral_inverte", "paredes", "flor", "investidas", "caveiras", "jaula", "aneis5", "raios", "grade_xis", "raios_espiral" };
+        bool two = false;
+        int firstP = 0; foreach (string arg in System.Environment.GetCommandLineArgs()) if (arg == "-raios") firstP = 11;
+        for (int p = firstP; p < names.Length; p++)
+        {
+            if (p >= 4 && !two)
+            {
+                two = true;
+                typeof(EnemyLife).GetField("currentHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(bl, 20f);
+            }
+            BossController.ForcedPattern = p;
+            int before = BossController.DirectorPatternCounts[p];
+            float w0 = 0f;
+            while (BossController.DirectorPatternCounts[p] == before && w0 < 14f) { w0 += Time.deltaTime; pl.Heal(10); yield return null; }
+            int hits = 0, maxB = 0, frames = 0, shots = 0; float worst = 0f, sum = 0f, far = 0f;
+            float t0 = Time.realtimeSinceStartup, nextShot = 1.0f;
+            while (Time.realtimeSinceStartup - t0 < 7f)
+            {
+                if (pl.CurrentHealth < pl.MaxHealth) { hits += pl.MaxHealth - pl.CurrentHealth; pl.Heal(10); }
+                if (Vector2.Distance(Player.transform.position, spot) > 0.5f) Teleport(spot);
+                int n = FindObjectsOfType<EnemyBullet>().Length; maxB = Mathf.Max(maxB, n);
+                frames++; sum += Time.unscaledDeltaTime; worst = Mathf.Max(worst, Time.unscaledDeltaTime);
+                if (shots < (p >= 11 ? 8 : 3) && Time.realtimeSinceStartup - t0 > nextShot) { shots++; nextShot += p >= 11 ? 0.37f : 1.3f; yield return Shot($"dir_{p:00}_{names[p]}"); }
+                if (BossController.DirectorPatternCounts[p] > before + 1) break;
+                yield return null;
+            }
+            int skulls = 0; foreach (SkullBehavior sk in FindObjectsOfType<SkullBehavior>()) if (sk.transform.position.y < gate.transform.position.y + 1f) skulls++;
+            Log($"{p} {names[p]}: tiros simultaneos={maxB} acertos parado em 7 s={hits} media={1000f * sum / frames:0.0} ms pior={1000f * worst:0} ms fase2={bl.HealthFraction < 0.5f} caveiras fora={skulls}");
+        }
+        BossController.ForcedPattern = -1;
+        System.Array.Clear(BossController.DirectorPatternCounts, 0, 14); int bf = BossController.BlastsFired, bh = BossController.BlastsHit;
+        for (float t = 0; t < 40f; t += Time.unscaledDeltaTime) { pl.Heal(10); if (Vector2.Distance(Player.transform.position, spot) > 0.5f) Teleport(spot); yield return null; }
+        Log("livre 40 s: " + string.Join("/", BossController.DirectorPatternCounts) + $" raios={BossController.BlastsFired - bf} acertos={BossController.BlastsHit - bh} (player parado)");
+        typeof(EnemyLife).GetField("currentHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(bl, 1f);
     }
 
     private IEnumerator ScenarioAI()

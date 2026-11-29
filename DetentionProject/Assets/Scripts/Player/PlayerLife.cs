@@ -25,6 +25,7 @@ public class PlayerLife : MonoBehaviour, IDamageable
 
     private int currentHealth = 0;
     private bool canTakeDamage = true;
+    private float bulletSafeUntil;
     private Collider2D contactCollider;
 
     private SpriteRenderer spriteRenderer;
@@ -154,8 +155,10 @@ public class PlayerLife : MonoBehaviour, IDamageable
     }
 
     public void TriggerEnter(Collider2D collision) {
-        if (collision.gameObject.CompareTag("EnemyBullet") && canTakeDamage && !isDead)
+        // Depois de levar um tiro, meio segundo sem levar outro (numa rajada, vários acertavam no mesmo quadro)
+        if (collision.gameObject.CompareTag("EnemyBullet") && canTakeDamage && !isDead && Time.time >= bulletSafeUntil)
         {
+            bulletSafeUntil = Time.time + 0.5f;
             TakeDamage(1,Vector2.zero);
         }
     }

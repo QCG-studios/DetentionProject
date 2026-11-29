@@ -32,7 +32,7 @@ public class NpcNameLabel : MonoBehaviour
         switch (n)
         {
             case "Miguel Angelo": return "Miguel Ângelo";
-            case "Otton": return "Otto";
+            case "Otto": return "Otton";
             case "Laercio": return "Laércio";
         }
         return n;

@@ -8,11 +8,11 @@ using UnityEngine.SceneManagement;
 ///
 /// Ordem da história:
 ///  1. Escola: Alice pede para derrotar as criaturas do corredor  -> libera os campi
-///  2. Campus Leste: Laura perdeu o pão de queijo (Caverna dos Slimes) -> Café; libera o Golem
+///  2. Campus Leste: Laura perdeu o pão de queijo (Caverna dos Slimes) -> Orbe azul; libera o Golem
 ///  3. Caverna: Golem Guardião -> Núcleo do Golem; empurra as pedras da Floresta Rosa
 ///  4. Floresta Rosa: Abelha Rainha -> Coroa de Favos
 ///  5. Rainha + Golem derrotados -> escada do subsolo; Diretor -> final
-///  Opcional: Ronalda (Campus Leste), 15 gosmas na Caverna dos Slimes -> Pudim
+///  Opcional: Ronalda (Campus Leste), pedaços de gárgula -> Pudim; Otton (Caverna), slimes -> Orbe azul
 /// </summary>
 public static class SceneRules
 {
@@ -134,12 +134,12 @@ public static class SceneRules
 
             case nameof(Loader.Scene.Cave):
                 PlaceCafeteriaNear(scene, FindSpawnPoint(scene, 1), new Vector2(1.8f, 0f));
-                LockTransitions(scene, "Algo enorme ronca lá dentro...\nMelhor não ir sem algo para se curar. A Laura, no Campus Leste, precisava de ajuda.",
+                LockTransitions(scene, "Algo enorme ronca lá dentro...\nMelhor não ir sem se preparar. A Laura, no Campus Leste, precisava de ajuda.",
                     new[] { Loader.Scene.GolemBattle }, ProgressRequirement.LauraQuestDone);
                 LockTransitions(scene, RocksMessage,
                     new[] { Loader.Scene.PinkForestConectionCave }, ProgressRequirement.GolemCore);
                 PlaceRocks(scene, Loader.Scene.PinkForestConectionCave, "cave");
-                SpawnOtto(scene);
+                SpawnOtton(scene);
                 ScatterSlimes(scene, 7);
                 break;
 
@@ -155,14 +155,17 @@ public static class SceneRules
                 break;
 
             case nameof(Loader.Scene.QueenBeeBattle):
+                ArenaGate.Place(scene, new Vector3(3.1f, 11.8f, 0f), 3f);
                 SetupBoss(scene, "QueenBee", BossId.QueenBee, 52, false, 14f, 7f, 4);
                 break;
 
             case nameof(Loader.Scene.GolemBattle):
+                ArenaGate.Place(scene, new Vector3(-6.5f, 6.6f, 0f), 5.3f);
                 SetupBoss(scene, "Golem", BossId.Golem, 85, false, 13f, 5f, 0);
                 break;
 
             case nameof(Loader.Scene.DirectorBattle):
+                ArenaGate.Place(scene, new Vector3(-6.5f, 7f, 0f), 5f);
                 SetupBoss(scene, "Director", BossId.Director, 70, true, 13f, 6f, 4);
                 break;
         }
@@ -212,6 +215,18 @@ public static class SceneRules
                 t.Retarget(destination.Value, spawn);
     }
 
+    /// <summary>Tranca todas as saídas da arena enquanto a luta durar: só sai quem morre ou derrota o chefe.</summary>
+    private static void LockArena(Scene scene)
+    {
+        const string message = "Não dá para fugir agora!";
+        foreach (MapTransition t in Object.FindObjectsOfType<MapTransition>())
+            if (t.gameObject.scene == scene) ProgressLock.Add(t.gameObject, message, ProgressRequirement.NoBossFight);
+        foreach (Door d in Object.FindObjectsOfType<Door>())
+            if (d.gameObject.scene == scene) ProgressLock.Add(d.gameObject, message, ProgressRequirement.NoBossFight);
+        foreach (Stair s in Object.FindObjectsOfType<Stair>())
+            if (s.gameObject.scene == scene) ProgressLock.Add(s.gameObject, message, ProgressRequirement.NoBossFight);
+    }
+
     private static void SetupBoss(Scene scene, string objectName, BossId id, int health, bool endsGame,
                                   float aggro, float moveRadius, int maxMinions)
     {
@@ -221,6 +236,8 @@ public static class SceneRules
             Debug.LogWarning($"Chefe '{objectName}' não encontrado em {scene.name}");
             return;
         }
+
+        LockArena(scene);
 
         if (boss.GetComponent<BossLife>() == null)
         {
@@ -375,19 +392,19 @@ public static class SceneRules
         MarceloRescue.SpawnSlimes(scene, pos);
     }
 
-    /// <summary>Otto na Caverna, perto da entrada: dá os 2 orbes que faltam.</summary>
-    private static void SpawnOtto(Scene scene)
+    /// <summary>Otton na Caverna, perto da entrada: missão de slimes que dá um orbe.</summary>
+    private static void SpawnOtton(Scene scene)
     {
         ProgressionAssets assets = ProgressionAssets.Instance;
-        if (assets == null || assets.ottoPrefab == null || FindInScene(scene, "Otto") != null) return;
+        if (assets == null || assets.ottoPrefab == null || FindInScene(scene, "Otton") != null) return;
         GameObject spawn = FindSpawnPoint(scene, 1);
         if (spawn == null) return;
         Vector3 pos = Cafeteria.FindFreeCell(scene, spawn.transform.position + new Vector3(4.5f, 3.5f, 0f), false, false);
-        GameObject otto = Object.Instantiate(assets.ottoPrefab, pos, Quaternion.identity);
-        otto.name = "Otto";
-        otto.SetActive(true);
-        SceneManager.MoveGameObjectToScene(otto, scene);
-        AttachQuest(otto, QuestNpc.Otto);
+        GameObject otton = Object.Instantiate(assets.ottoPrefab, pos, Quaternion.identity);
+        otton.name = "Otton";
+        otton.SetActive(true);
+        SceneManager.MoveGameObjectToScene(otton, scene);
+        AttachQuest(otton, QuestNpc.Otton);
     }
 
     /// <summary>

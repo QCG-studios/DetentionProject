@@ -8,7 +8,7 @@ using UnityEngine.Rendering.Universal;
 /// <summary>
 /// Orbes azuis (TCC 3.4.7: "pequenas esferas azuis que indicam a disponibilidade das esferas,
 /// que geram pequenas explosões afastando os inimigos").
-/// Até 5 orbes: 3 da missão da Gabriela e 2 do Otto (Caverna). Q / LB solta uma explosão em volta do player que
+/// Até 5 orbes: 3 da missão da Gabriela, 1 da Laura e 1 do Otton (Caverna). Q / LB solta uma explosão em volta do player que
 /// empurra os inimigos (sem dano). As cargas só voltam ao descansar numa cafeteira.
 /// Adicionado ao player pelo ProgressionManager.
 /// </summary>
@@ -205,7 +205,7 @@ public class PlayerOrbs : MonoBehaviour
         GameProgress.Save();
     }
 
-    /// <summary>Dá mais um orbe (missão da Gabriela), com a cutscene de item; o primeiro ensina a usar.</summary>
+    /// <summary>Dá mais um orbe (Gabriela, Laura, Otton), com a cutscene de item; o primeiro ensina a usar.</summary>
     public static void GrantOrb(Vector3 source)
     {
         ProgressData d = GameProgress.Data;
@@ -219,7 +219,7 @@ public class PlayerOrbs : MonoBehaviour
         {
             sprite = OrbSprite,
             name = $"Orbe Azul ({d.orbsOwned}/{GameProgress.OrbsMax})",
-            description = "Uma esfera de energia estudada pela Gabriela nas aulas de física.",
+            description = "Uma esfera de energia instável. Os alunos do 1º ano estudam elas nas aulas de física.",
             effect = $"Aperte {GamepadSupport.Prompt("Q", "LB")} para soltar uma explosão que afasta os inimigos. Recarrega na cafeteira.",
             mechanic = first ? Mechanic.Orbs : (Mechanic?)null,
         }, source);

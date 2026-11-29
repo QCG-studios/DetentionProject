@@ -16,8 +16,9 @@ using UnityEngine.Rendering.Universal;
 /// Golem: anda devagar pelo NavMesh; golpe pesado no chão, arremesso de pedra, chuva de pedras
 ///        e investida, sempre anunciados (carrega o golpe). Depois do golpe pesado, da chuva e
 ///        da investida que erra ele fica cansado/preso com o núcleo exposto (toma dano dobrado).
-/// Diretor: fase humana (teletransporte + bolas de fogo + caveiras); abaixo de 50% vira dragão
-///          (rajadas circulares, espiral de fogo, investida e mais caveiras).
+/// Diretor: padrões estilo bullet hell. Fase 1: leques alternados, espiral, anéis com brecha e
+///          teletransportes. Abaixo de 50%: espiral que inverte, paredes de fogo, flor, investidas
+///          com rastro, caveiras + leques, jaula, mais anéis e raios de portais de fogo.
 /// </summary>
 [RequireComponent(typeof(BossLife))]
 public class BossController : MonoBehaviour
@@ -43,6 +44,11 @@ public class BossController : MonoBehaviour
 
     public bool IsInvulnerable { get; private set; }
     public bool FightStarted => fightStarted;
+
+    private ArenaGate gate;
+    private static BossController current;
+    /// <summary>Há uma luta de chefe acontecendo? (tranca as saídas da arena)</summary>
+    public static bool FightRunning => current != null && current.isActiveAndEnabled && current.fightStarted && !current.life.IsDead;
     /// <summary>Encostar no chefe machuca? (Rainha: só durante a investida; o Golem nunca, só pelos golpes.)</summary>
     public bool DealsContactDamage => bossId != BossId.QueenBee || Time.time < queenContactUntil;
     private float queenContactUntil;
@@ -93,6 +99,8 @@ public class BossController : MonoBehaviour
 
     private void Start()
     {
+        current = this;
+        gate = FindObjectOfType<ArenaGate>();
         // Configure() roda depois do Awake: só aqui o bossId já está certo.
         if (bossId == BossId.Golem) SetupGolem();
         StartCoroutine(Run());
@@ -114,7 +122,9 @@ public class BossController : MonoBehaviour
         while (!fightStarted)
         {
             FindPlayer();
-            if (player != null && Vector2.Distance(player.position, transform.position) <= aggroDistance)
+            // Arena com entrada: a luta começa quando o player passa por ela (e as pedras fecham atrás dele)
+            if (player != null && (gate != null ? gate.IsInside(player.position)
+                                                : Vector2.Distance(player.position, transform.position) <= aggroDistance))
                 fightStarted = true;
             yield return new WaitForSeconds(0.2f);
         }
@@ -167,25 +177,29 @@ public class BossController : MonoBehaviour
             int volleys = phaseTwo ? 3 : 2;
             for (int i = 0; i < volleys; i++)
             {
-                yield return Telegraph(0.3f);
-                FireFan(transform.position, phaseTwo ? 7 : 5, 50f, 8f);
-                yield return new WaitForSeconds(0.45f);
+                int stings = phaseTwo ? 7 : 5;
+                yield return WarnFan(stings, 50f, 0.45f);
+                FireFan(transform.position, stings, 50f, 8f, aimAngle);
+                yield return new WaitForSeconds(0.3f);
             }
         }
         else if (roll == 1)
         {
-            yield return Telegraph(0.6f);
+            float dashSpeed = phaseTwo ? 17f : 13f;
+            yield return WarnDash(dashSpeed, 0.55f, 0.65f, 0f);
             queenContactUntil = Time.time + 0.65f; // a investida machuca quem encostar
-            yield return Dash(phaseTwo ? 17f : 13f, 0.55f);
+            yield return DashTo(dashTarget, dashSpeed, 0.55f);
             queenContactUntil = 0f;
             // Depois da investida ela fica tonta: hora de bater
             yield return QueenTired(phaseTwo ? 1.5f : 2.1f);
         }
         else
         {
-            yield return Telegraph(0.5f);
-            Summon(phaseTwo ? 3 : 2);
-            FireRadial(transform.position, 10, 6f, Random.Range(0f, 36f));
+            List<Vector3> spots = PickSummonPoints(phaseTwo ? 3 : 2);
+            float burst = Random.Range(0f, 36f);
+            yield return WarnBurst(10, burst, 0.65f, spots);
+            SummonAt(spots);
+            FireRadial(transform.position, 10, 6f, burst);
         }
 
         // Mesmo sem investida, de tempos em tempos ela cansa
@@ -205,6 +219,7 @@ public class BossController : MonoBehaviour
         Vector3 rest = transform.position;
 
         GameObject stars = new GameObject("EstrelasRainha");
+        golemFx.Add(stars);
         stars.transform.SetParent(transform, false);
         float top = sr != null && sr.sprite != null ? sr.sprite.bounds.max.y : 2f;
         stars.transform.localPosition = new Vector3(0f, top * 0.9f, 0f);
@@ -227,57 +242,489 @@ public class BossController : MonoBehaviour
             }
             yield return null;
         }
-        Destroy(stars);
+        DestroyFx(stars);
         damageMultiplier = 1f;
         if (sr != null) sr.color = baseColor;
         transform.position = rest;
     }
 
+    // ----- Diretor: padrões estilo bullet hell ---------------------------------------------
+    // Muitos tiros com brechas, sempre anunciados em vermelho. Não repete o mesmo padrão
+    // duas vezes seguidas e, a cada três, para um pouco para respirar (hora de bater). Ficam lentos
+    // de propósito: os anéis entre espirais, a flor (as pétalas dependem da curva), o rastro da
+    // investida e a jaula (precisa dar tempo de sair).
+
+    private int lastPattern = -1;
+    private int patternsSincePause;
+    /// <summary>Teste automático: quantas vezes cada padrão foi usado (0-3 fase 1, 4-13 fase 2).</summary>
+    public static readonly int[] DirectorPatternCounts = new int[14];
+    /// <summary>Teste automático: força um padrão (índice de DirectorPatternCounts).</summary>
+    public static int ForcedPattern = -1;
+
     private IEnumerator DirectorTurn()
     {
-        if (!phaseTwo)
+        int first = phaseTwo ? 4 : 0, count = phaseTwo ? 10 : 4;
+        int pattern;
+        do pattern = first + Random.Range(0, count);
+        while (pattern == lastPattern);
+        if (ForcedPattern >= 0) pattern = ForcedPattern;
+        lastPattern = pattern;
+        DirectorPatternCounts[pattern]++;
+
+        switch (pattern)
         {
-            yield return Teleport();
-            for (int i = 0; i < 3; i++)
-            {
-                yield return Telegraph(0.25f);
-                FireFan(transform.position, 3, 30f, 7.5f);
-                yield return new WaitForSeconds(0.35f);
-            }
-            if (Random.value < 0.5f) Summon(2);
-            yield return new WaitForSeconds(1.1f);
-            yield break;
+            case 0: yield return CrossFans(); break;
+            case 1: yield return Spiral(3, 26, 12f, 0.11f, 5.8f, false); break;
+            case 2: yield return GapRings(3, 5.6f); break;
+            case 3: yield return TeleportVolleys(); break;
+            case 4: yield return Spiral(4, 20, 11f, 0.11f, 6.4f, true); break;
+            case 5: yield return FireWalls(); break;
+            case 6: yield return Flower(); break;
+            case 7: yield return MeteorDashes(); break;
+            case 8: yield return SummonFans(); break;
+            case 9: yield return Cage(); break;
+            case 10: yield return GapRings(5, 6.2f); break;
+            case 11: yield return BlasterBarrage(); break;
+            case 12: yield return BlasterCross(); break;
+            case 13: yield return BlasterSpiral(); break;
         }
 
-        int roll = Random.Range(0, 3);
-        if (roll == 0)
+        // Fase furiosa: raios rápidos no intervalo entre um padrão e outro
+        if (phaseTwo && pattern < 11 && Random.value < 0.6f) yield return Blasters(3, 0.3f);
+
+        if (!phaseTwo && Random.value < 0.35f)
         {
-            // Espiral de fogo
-            float angle = Random.Range(0f, 360f);
-            for (int i = 0; i < 14; i++)
-            {
-                FireRadial(transform.position, 4, 6.5f, angle);
-                angle += 13f;
-                yield return new WaitForSeconds(0.15f);
-            }
+            List<Vector3> spots = PickSummonPoints(2);
+            yield return WarnSummon(spots, 0.6f);
+            SummonAt(spots);
         }
-        else if (roll == 1)
+
+        patternsSincePause++;
+        if (patternsSincePause >= 3)
         {
-            yield return Telegraph(0.6f);
-            yield return Dash(15f, 0.6f);
-            FireRadial(transform.position, 12, 6f, 0f);
+            patternsSincePause = 0;
+            yield return new WaitForSeconds(phaseTwo ? 2.2f : 2.6f);
         }
-        else
+        else yield return new WaitForSeconds(phaseTwo ? 0.9f : 1.2f);
+    }
+
+    /// <summary>De onde saem os tiros: o centro do corpo no Diretor; o pivô nos outros.</summary>
+    private Vector3 Muzzle => bossId == BossId.Director ? transform.position + BodyOffset : transform.position;
+
+    private void BulletAt(Vector3 position, float angleDegrees, float speed, float turn = 0f, float accel = 0f)
+    {
+        if (bulletPrefab == null) return;
+        Vector2 dir = new Vector2(Mathf.Cos(angleDegrees * Mathf.Deg2Rad), Mathf.Sin(angleDegrees * Mathf.Deg2Rad));
+        GameObject b = Instantiate(bulletPrefab, position, Quaternion.identity);
+        EnemyBullet eb = b.GetComponent<EnemyBullet>();
+        if (eb == null) return;
+        eb.Launch(dir, speed);
+        if (turn != 0f || accel != 0f) eb.SetMotion(turn, accel);
+    }
+
+    private IEnumerator GoHome()
+    {
+        if (Vector2.Distance(transform.position, home) > 1f) yield return TeleportTo(home);
+    }
+
+    /// <summary>Leques alternados (5 e 6 tiros): a brecha de um é o tiro do outro.</summary>
+    private IEnumerator CrossFans()
+    {
+        yield return Teleport();
+        for (int i = 0; i < 5; i++)
         {
-            yield return Telegraph(0.5f);
-            Summon(3);
-            for (int i = 0; i < 2; i++)
+            int count = i % 2 == 0 ? 5 : 6;
+            yield return WarnFan(count, 62f, i == 0 ? 0.5f : 0.36f);
+            FireFan(Muzzle, count, 62f, 8.5f, aimAngle);
+            yield return new WaitForSeconds(0.1f);
+        }
+    }
+
+    /// <summary>Espiral do centro da arena; na fase 2 ela para, inverte o sentido e solta anéis lentos.</summary>
+    private IEnumerator Spiral(int arms, int steps, float stepDegrees, float interval, float speed, bool reverses)
+    {
+        yield return GoHome();
+        float angle = Random.Range(0f, 360f);
+        float sign = Random.value < 0.5f ? -1f : 1f;
+        for (int pass = 0; pass < (reverses ? 2 : 1); pass++)
+        {
+            yield return WarnLines(RadialLines(arms, angle), pass == 0 ? 0.75f : 0.45f, 5f);
+            for (int i = 0; i < steps; i++)
             {
-                FireFan(transform.position, 5, 45f, 8f);
-                yield return new WaitForSeconds(0.5f);
+                if (life.IsDead) yield break;
+                FireRadial(Muzzle, arms, speed, angle);
+                if (reverses && i == steps / 2) FireRadial(Muzzle, 10, 3f, angle + 18f);
+                angle += stepDegrees * sign;
+                yield return new WaitForSeconds(interval);
             }
+            sign = -sign;
+        }
+    }
+
+    /// <summary>Anéis fechados com uma brecha que anda: o chão mostra onde NÃO vai passar tiro.</summary>
+    private IEnumerator GapRings(int rings, float speed)
+    {
+        yield return GoHome();
+        float gap = AngleToPlayer() + Random.Range(-35f, 35f);
+        float sign = Random.value < 0.5f ? -1f : 1f;
+        const int count = 26;
+        for (int r = 0; r < rings; r++)
+        {
+            List<Vector3> lines = new List<Vector3>(); // x, y = posição; z = ângulo
+            for (int i = 0; i < count; i++)
+            {
+                float a = gap + 360f * i / count;
+                if (Mathf.Abs(Mathf.DeltaAngle(a, gap)) < 24f) continue;
+                Vector3 m = Muzzle + (Vector3)(AngleDir(a) * 0.8f);
+                lines.Add(new Vector3(m.x, m.y, a));
+            }
+            yield return WarnLines(lines, r == 0 ? 0.85f : 0.65f, 3.5f);
+            if (life.IsDead) yield break;
+            foreach (Vector3 l in lines) BulletAt(new Vector3(l.x, l.y, 0f), l.z, speed);
+            yield return new WaitForSeconds(0.2f);
+            if (Random.value < 0.3f) sign = -sign;
+            gap += sign * Random.Range(35f, 52f);
+        }
+    }
+
+    /// <summary>Aparece em três lugares; cada chegada solta um anel e três tiros no player.</summary>
+    private IEnumerator TeleportVolleys()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            yield return Teleport();
+            float angle = Random.Range(0f, 30f);
+            yield return WarnLines(RadialLines(12, angle), 0.35f, 3f);
+            FireRadial(Muzzle, 12, 6.4f, angle);
+            yield return WarnFan(3, 26f, 0.35f);
+            FireFan(Muzzle, 3, 26f, 9.5f, aimAngle);
+        }
+    }
+
+    /// <summary>Paredes de fogo que cruzam a sala, de cima e de baixo, com uma passagem.</summary>
+    private IEnumerator FireWalls()
+    {
+        yield return GoHome();
+        float gap = player != null ? PlayerCenter.x : home.x;
+        bool fromTop = Random.value < 0.5f;
+        for (int w = 0; w < 4; w++)
+        {
+            gap = Mathf.Clamp(gap + Random.Range(2f, 4f) * (Random.value < 0.5f ? -1f : 1f), home.x - 9.5f, home.x + 9.5f);
+            float y = home.y + (fromTop ? 7.2f : -7.2f);
+            float a = fromTop ? -90f : 90f;
+            List<Vector3> lines = new List<Vector3>();
+            for (float x = home.x - 12f; x <= home.x + 12f; x += 1.2f)
+                if (Mathf.Abs(x - gap) > 1.6f) lines.Add(new Vector3(x, y, a));
+            yield return WarnLines(lines, w == 0 ? 1.1f : 0.85f, 4f);
+            if (life.IsDead) yield break;
+            foreach (Vector3 l in lines) BulletAt(new Vector3(l.x, l.y, 0f), l.z, 6.8f);
+            yield return new WaitForSeconds(0.55f);
+            fromTop = !fromTop;
+        }
+    }
+
+    /// <summary>Flor: dois anéis por vez, um curvando para cada lado; os tiros se cruzam em pétalas.</summary>
+    private IEnumerator Flower()
+    {
+        yield return GoHome();
+        float angle = Random.Range(0f, 360f);
+        yield return WarnLines(RadialLines(12, angle), 0.8f, 4f);
+        for (int i = 0; i < 5; i++)
+        {
+            if (life.IsDead) yield break;
+            for (int b = 0; b < 12; b++)
+            {
+                float a = angle + 30f * b;
+                Vector3 m = Muzzle + (Vector3)(AngleDir(a) * 0.8f);
+                BulletAt(m, a, 4f, 28f);
+                BulletAt(m, a, 4f, -28f);
+            }
+            angle += 15f;
+            yield return new WaitForSeconds(0.65f);
+        }
+    }
+
+    /// <summary>Três investidas seguidas deixando um rastro de fogo para os lados e um anel no fim.</summary>
+    private IEnumerator MeteorDashes()
+    {
+        for (int d = 0; d < 3; d++)
+        {
+            yield return WarnDash(15f, 0.6f, d == 0 ? 0.8f : 0.6f, 1.8f);
+            Vector2 path = dashTarget - transform.position;
+            float side = Mathf.Atan2(path.y, path.x) * Mathf.Rad2Deg + 90f;
+            float nextDrop = 0.06f;
+            for (float t = 0f; t < 0.6f && Vector2.Distance(transform.position, dashTarget) > 0.05f && !life.IsDead; t += Time.deltaTime)
+            {
+                transform.position = Vector3.MoveTowards(transform.position, dashTarget, 15f * Time.deltaTime);
+                if (t >= nextDrop)
+                {
+                    nextDrop += 0.1f;
+                    BulletAt(Muzzle, side, 1.2f, 0f, 2.2f);
+                    BulletAt(Muzzle, side + 180f, 1.2f, 0f, 2.2f);
+                }
+                yield return null;
+            }
+            if (life.IsDead) yield break;
+            FireRadial(Muzzle, 12, 7f, Random.Range(0f, 30f));
+            yield return new WaitForSeconds(0.25f);
+        }
+    }
+
+    /// <summary>Invoca caveiras e atira três leques largos.</summary>
+    private IEnumerator SummonFans()
+    {
+        List<Vector3> spots = PickSummonPoints(3);
+        yield return WarnFan(7, 80f, 0.65f, spots);
+        SummonAt(spots);
+        FireFan(Muzzle, 7, 80f, 9f, aimAngle);
+        for (int i = 0; i < 2; i++)
+        {
+            int count = i == 0 ? 6 : 7;
+            yield return WarnFan(count, 80f, 0.45f);
+            FireFan(Muzzle, count, 80f, 9f, aimAngle);
+        }
+        yield return new WaitForSeconds(0.3f);
+    }
+
+    /// <summary>Jaula: um círculo de fogo se fecha em volta de onde o player estava, com uma saída.</summary>
+    private IEnumerator Cage()
+    {
+        for (int c = 0; c < 2; c++)
+        {
+            Vector3 center = player != null ? PlayerCenter : home;
+            float gap = Random.Range(0f, 360f);
+            List<Vector3> lines = new List<Vector3>();
+            for (int i = 0; i < 24; i++)
+            {
+                float a = 15f * i;
+                if (Mathf.Abs(Mathf.DeltaAngle(a, gap)) < 34f) continue;
+                Vector3 pos = center + (Vector3)(AngleDir(a) * 6f);
+                lines.Add(new Vector3(pos.x, pos.y, a + 180f));
+            }
+            yield return WarnLines(lines, 0.95f, 1.8f);
+            if (life.IsDead) yield break;
+            foreach (Vector3 l in lines) BulletAt(new Vector3(l.x, l.y, 0f), l.z, 2.4f, 0f, 1.2f);
+            yield return new WaitForSeconds(0.9f);
+            yield return WarnFan(3, 30f, 0.4f);
+            FireFan(Muzzle, 3, 30f, 9f, aimAngle);
         }
         yield return new WaitForSeconds(0.8f);
+    }
+
+    // ----- raios (só na fase furiosa) --------------------------------------------------------
+    // Um portal de fogo aparece do nada, mira, trava e solta um raio enorme e rápido.
+
+    /// <summary>Teste automático: raios disparados e raios que acertaram.</summary>
+    public static int BlastsFired, BlastsHit;
+
+    /// <summary>Vários portais em sequência, cada um de um lado do player.</summary>
+    private IEnumerator Blasters(int count, float interval)
+    {
+        float around = Random.Range(0f, 360f);
+        for (int i = 0; i < count; i++)
+        {
+            if (life.IsDead) yield break;
+            around += Random.Range(80f, 150f);
+            Vector3 from = PlayerCenter + (Vector3)(AngleDir(around) * Random.Range(4.5f, 6f));
+            StartCoroutine(Blast(from, null, 1.5f, 0.22f, 0.24f, 0.24f));
+            yield return new WaitForSeconds(interval);
+        }
+    }
+
+    /// <summary>Rajada: oito portais quase emendados; no fim, um raio gigante da boca do Diretor.</summary>
+    private IEnumerator BlasterBarrage()
+    {
+        yield return Blasters(8, 0.3f);
+        yield return new WaitForSeconds(0.35f);
+        yield return Blast(Muzzle, null, 3f, 0.3f, 0.35f, 0.4f);
+    }
+
+    /// <summary>
+    /// Grade e xis: quatro raios cercam o player (fique no meio), depois um xis passa por cima dele
+    /// (saia do lugar), e de novo.
+    /// </summary>
+    private IEnumerator BlasterCross()
+    {
+        for (int v = 0; v < 4; v++)
+        {
+            if (life.IsDead) yield break;
+            Vector3 c = PlayerCenter;
+            if (v % 2 == 0)
+            {
+                const float gap = 2.1f, reach = 6.5f;
+                StartCoroutine(Blast(c + new Vector3(-gap, reach, 0f), -90f, 1.5f, 0.25f, 0.2f, 0.3f));
+                StartCoroutine(Blast(c + new Vector3(gap, -reach, 0f), 90f, 1.5f, 0.25f, 0.2f, 0.3f));
+                StartCoroutine(Blast(c + new Vector3(-reach, -gap, 0f), 0f, 1.5f, 0.25f, 0.2f, 0.3f));
+                yield return Blast(c + new Vector3(reach, gap, 0f), 180f, 1.5f, 0.25f, 0.2f, 0.3f);
+            }
+            else
+            {
+                const float reach = 6f;
+                StartCoroutine(Blast(c + (Vector3)(AngleDir(45f) * reach), 225f, 1.5f, 0.25f, 0.2f, 0.35f));
+                yield return Blast(c + (Vector3)(AngleDir(135f) * reach), 315f, 1.5f, 0.25f, 0.2f, 0.35f);
+            }
+        }
+    }
+
+    /// <summary>Espiral de tiros do centro enquanto portais giram em volta atirando no player.</summary>
+    private IEnumerator BlasterSpiral()
+    {
+        yield return GoHome();
+        StartCoroutine(Blasters(7, 0.5f));
+        yield return Spiral(2, 26, 13f, 0.13f, 5f, false);
+        yield return new WaitForSeconds(0.4f);
+    }
+
+    /// <summary>
+    /// Um raio: o portal surge (appear), mira com uma linha fina (aim, acompanha o player se "angle"
+    /// for nulo), trava piscando (locked) e dispara. Machuca uma vez quem estiver na faixa.
+    /// </summary>
+    private IEnumerator Blast(Vector3 from, float? angle, float width, float appear, float aim, float locked)
+    {
+        const float length = 26f;
+        from.z = 0f;
+        GameObject root = FxRoot("RaioDoDiretor");
+        root.transform.position = from;
+
+        // Portal: anel, miolo escuro e estrela girando (proporcionais à largura do raio)
+        SpriteRenderer portal = BossFx.MakeSprite("Portal", BossFx.Disc, from, Color.clear, BossFx.AirLayer, 820, root.transform);
+        SpriteRenderer ring = BossFx.MakeSprite("Anel", BossFx.Ring, from, Color.clear, BossFx.AirLayer, 822, root.transform);
+        SpriteRenderer star = BossFx.MakeSprite("Estrela", BossFx.Star, from, Color.clear, BossFx.AirLayer, 823, root.transform);
+        Light2D glow = BossFx.AddLight(root, WarnRed, 0f, 3.5f * width);
+        SpriteRenderer line = BossFx.MakeSprite("Mira", BossFx.Pixel, from, Color.clear, BossFx.GroundLayer, 503, root.transform);
+        SpriteRenderer lane = BossFx.MakeSprite("Faixa", BossFx.Pixel, from, Color.clear, BossFx.GroundLayer, 502, root.transform);
+
+        float direction = angle ?? AngleFrom(from);
+        float total = appear + aim + locked;
+        for (float t = 0f; t < total; t += Time.deltaTime)
+        {
+            if (life.IsDead) yield break;
+            if (!angle.HasValue && t < appear + aim) direction = AngleFrom(from);
+            float pop = Mathf.Clamp01(t / appear);
+            float overshoot = pop < 1f ? Mathf.Sin(pop * Mathf.PI * 0.75f) / Mathf.Sin(Mathf.PI * 0.75f) : 1f;
+            float charge = Mathf.Clamp01((t - appear) / (aim + locked));
+            bool isLocked = t >= appear + aim;
+            float blink = isLocked && Mathf.PingPong(Time.time * 22f, 1f) > 0.5f ? 1f : 0f;
+
+            portal.transform.localScale = Vector3.one * width * 0.9f * overshoot;
+            portal.color = new Color(0.12f, 0.01f, 0.03f, 0.9f * pop);
+            ring.transform.localScale = Vector3.one * width * (1.15f + 0.12f * Mathf.Sin(t * 30f) * charge) * overshoot;
+            ring.color = new Color(1f, 0.15f + 0.85f * blink, 0.12f + 0.8f * blink, pop);
+            star.transform.localScale = Vector3.one * width * (0.8f + 1.4f * charge);
+            star.transform.rotation = Quaternion.Euler(0f, 0f, t * 720f);
+            star.color = new Color(1f, 0.5f + 0.5f * charge, 0.3f + 0.6f * charge, 0.4f + 0.6f * charge);
+            glow.intensity = 1.5f * pop + 2.5f * charge;
+
+            Vector2 dir = AngleDir(direction);
+            PlaceBeam(line, from, dir, length, 0.1f);
+            line.color = new Color(1f, 0.2f + 0.6f * blink, 0.2f + 0.6f * blink, 0.85f * pop);
+            PlaceBeam(lane, from, dir, length, width);
+            lane.color = new Color(WarnRed.r, WarnRed.g, WarnRed.b, (isLocked ? 0.38f : 0.18f) * pop);
+            yield return null;
+        }
+        Destroy(line.gameObject);
+        Destroy(lane.gameObject);
+
+        // Disparo
+        BlastsFired++;
+        Vector2 shot = AngleDir(direction);
+        SpriteRenderer halo = BossFx.MakeSprite("Halo", BossFx.Pixel, from, Color.clear, BossFx.AirLayer, 815, root.transform);
+        SpriteRenderer body = BossFx.MakeSprite("Raio", BossFx.Pixel, from, Color.clear, BossFx.AirLayer, 816, root.transform);
+        SpriteRenderer core = BossFx.MakeSprite("Miolo", BossFx.Pixel, from, Color.clear, BossFx.AirLayer, 817, root.transform);
+        SpriteRenderer mouth = BossFx.MakeSprite("Clarao", BossFx.SoftDisc, from, Color.clear, BossFx.AirLayer, 824, root.transform);
+        Light2D[] beamLights = new Light2D[4];
+        for (int i = 0; i < beamLights.Length; i++)
+        {
+            GameObject lg = new GameObject("Luz");
+            lg.transform.SetParent(root.transform, false);
+            lg.transform.position = from + (Vector3)(shot * (2f + 4f * i));
+            beamLights[i] = BossFx.AddLight(lg, new Color(1f, 0.35f, 0.25f), 0f, 4.5f);
+        }
+        ProgressionAssets sfx = ProgressionAssets.Instance;
+        if (sfx != null) GameSfx.Play(sfx.fireballSound, width > 2f ? 1f : 0.75f, 0.65f, 0.8f);
+        if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(width > 2f ? 8f : 4f, 0.2f);
+
+        const float burn = 0.26f, fade = 0.18f;
+        bool hit = false;
+        for (float t = 0f; t < burn + fade; t += Time.deltaTime)
+        {
+            if (life.IsDead) yield break;
+            float open = Mathf.Clamp01(t / 0.05f);
+            float close = t < burn ? 1f : 1f - (t - burn) / fade;
+            float w = width * open * close * (1f + 0.1f * Mathf.Sin(t * 90f));
+            PlaceBeam(halo, from, shot, length, w * 1.5f);
+            halo.color = new Color(1f, 0.1f, 0.08f, 0.45f * close);
+            PlaceBeam(body, from, shot, length, w);
+            body.color = new Color(1f, 0.42f, 0.25f, 0.95f * close);
+            PlaceBeam(core, from, shot, length, w * 0.55f);
+            core.color = new Color(1f, 0.97f, 0.9f, close);
+            mouth.transform.localScale = Vector3.one * w * 2.6f;
+            mouth.color = new Color(1f, 0.9f, 0.8f, 0.9f * close);
+            portal.color = new Color(0.12f, 0.01f, 0.03f, 0.9f * close);
+            ring.color = new Color(1f, 0.6f, 0.5f, close);
+            star.color = new Color(1f, 1f, 0.9f, close);
+            glow.intensity = 5f * close;
+            foreach (Light2D l in beamLights) l.intensity = 2.2f * open * close;
+
+            if (!hit && t < burn && player != null)
+            {
+                Vector2 rel = PlayerCenter - from;
+                float along = Vector2.Dot(rel, shot);
+                float side = Mathf.Abs(rel.x * shot.y - rel.y * shot.x);
+                if (along > 0f && side < width * 0.5f + 0.15f)
+                {
+                    hit = true;
+                    BlastsHit++;
+                    HurtPlayer(1, from);
+                }
+            }
+            yield return null;
+        }
+        DestroyFx(root);
+    }
+
+    private float AngleFrom(Vector3 from)
+    {
+        Vector2 d = PlayerCenter - from;
+        return Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
+    }
+
+    private static void PlaceBeam(SpriteRenderer r, Vector3 from, Vector2 dir, float length, float width)
+    {
+        r.transform.SetPositionAndRotation(from + (Vector3)(dir * length * 0.5f), Quaternion.Euler(0f, 0f, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg));
+        r.transform.localScale = new Vector3(length, width, 1f);
+    }
+
+    private static Vector2 AngleDir(float degrees) => new Vector2(Mathf.Cos(degrees * Mathf.Deg2Rad), Mathf.Sin(degrees * Mathf.Deg2Rad));
+
+    private List<Vector3> RadialLines(int count, float startAngle)
+    {
+        List<Vector3> lines = new List<Vector3>();
+        for (int i = 0; i < count; i++)
+        {
+            float a = startAngle + 360f * i / count;
+            Vector3 m = Muzzle + (Vector3)(AngleDir(a) * 0.8f);
+            lines.Add(new Vector3(m.x, m.y, a));
+        }
+        return lines;
+    }
+
+    /// <summary>Uma faixa fina vermelha por tiro (x, y = de onde sai; z = ângulo).</summary>
+    private IEnumerator WarnLines(List<Vector3> lines, float duration, float length)
+    {
+        GameObject root = FxRoot("AvisoDosTiros");
+        Lane[] lanes = new Lane[lines.Count];
+        for (int i = 0; i < lanes.Length; i++) lanes[i] = MakeLane(root);
+        for (float t = 0f; t < duration; t += Time.deltaTime)
+        {
+            if (life.IsDead) yield break;
+            float k = t / duration;
+            for (int i = 0; i < lanes.Length; i++)
+                SetLane(lanes[i], new Vector3(lines[i].x, lines[i].y, 0f), AngleDir(lines[i].z), length, 0.35f, k, k > 0.65f);
+            Pulse(t);
+            yield return null;
+        }
+        EndWarn(root, null);
     }
 
     private IEnumerator PhaseTransition()
@@ -285,6 +732,7 @@ public class BossController : MonoBehaviour
         IsInvulnerable = true;
         if (bossId == BossId.Director)
         {
+            foreach (EnemyBullet b in FindObjectsOfType<EnemyBullet>()) Destroy(b.gameObject); // começa a fase 2 com a tela limpa
             GameUI.Instance.ShowMessage("O Diretor revela sua verdadeira forma!", 2.5f);
             Animator anim = GetComponent<Animator>();
             if (anim != null) anim.SetTrigger("Death"); // no Animator do Diretor, "Death" leva à forma de dragão
@@ -338,20 +786,35 @@ public class BossController : MonoBehaviour
         yield return MoveTo(target, 7f, duration);
     }
 
-    private IEnumerator Dash(float speed, float duration)
-    {
-        Vector3 dir = (player.position - transform.position);
-        dir.z = 0;
-        dir.Normalize();
-        yield return MoveTo(transform.position + dir * speed * duration, speed, duration);
-    }
-
     private IEnumerator Teleport()
     {
-        yield return Fade(1f, 0f, 0.3f);
         Vector2 offset = Random.insideUnitCircle.normalized * Random.Range(4f, 6f);
-        transform.position = ClampHome(player.position + (Vector3)offset);
-        yield return Fade(0f, 1f, 0.3f);
+        return TeleportTo(ClampHome((player != null ? player.position : transform.position) + (Vector3)offset));
+    }
+
+    private IEnumerator TeleportTo(Vector3 to)
+    {
+
+        // Círculo vermelho onde ele vai aparecer
+        GroundWarning w = SpawnWarning(to + BodyOffset, Mathf.Clamp(BodyWidth * 0.5f, 0.9f, 1.6f));
+        const float half = 0.35f;
+        for (float t = 0f; t < half * 2f; t += Time.deltaTime)
+        {
+            if (life.IsDead) yield break;
+            UpdateWarning(w, t / (half * 2f));
+            bool arriving = t >= half;
+            if (arriving) transform.position = to;
+            if (sr != null)
+            {
+                Color c = sr.color;
+                c.a = baseColor.a * (arriving ? (t - half) / half : 1f - t / half);
+                sr.color = c;
+            }
+            yield return null;
+        }
+        DestroyFx(w.root);
+        transform.position = to;
+        if (sr != null) sr.color = baseColor;
     }
 
     private void Face(Vector3 target)
@@ -379,31 +842,258 @@ public class BossController : MonoBehaviour
         transform.localScale = baseScale;
     }
 
-    private IEnumerator Fade(float from, float to, float duration)
+    // ----- avisos vermelhos da Rainha e do Diretor (mesma linguagem dos do Golem) -------------
+
+    private float aimAngle;      // direção travada pelo último WarnFan
+    private Vector3 dashTarget;  // fim da investida travado pelo último WarnDash
+    private const float AimLineLength = 7f;
+
+    private Collider2D bodyCollider;
+    private Collider2D Body => bodyCollider != null ? bodyCollider : (bodyCollider = GetComponent<Collider2D>());
+    /// <summary>Centro do corpo em relação ao pivô.</summary>
+    private Vector3 BodyOffset
     {
-        if (sr == null) yield break;
-        for (float t = 0; t < duration; t += Time.deltaTime)
+        get
         {
-            Color c = sr.color;
-            c.a = Mathf.Lerp(from, to, t / duration);
-            sr.color = c;
-            yield return null;
+            if (Body == null) return Vector3.zero;
+            Vector3 o = Body.bounds.center - transform.position;
+            o.z = 0f;
+            return o;
         }
-        Color end = sr.color;
-        end.a = to;
-        sr.color = end;
+    }
+    private float BodyWidth => Body == null ? 2f : Mathf.Clamp(Mathf.Min(Body.bounds.size.x, Body.bounds.size.y), 1.2f, 3.2f);
+
+    private static float FanAngle(float center, int count, float spread, int i) =>
+        count == 1 ? center : center - spread / 2f + spread * i / (count - 1);
+
+    private float AngleToPlayer()
+    {
+        if (player == null) return aimAngle;
+        Vector2 d = PlayerCenter - Muzzle;
+        return Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
     }
 
-    private void FireFan(Vector3 origin, int count, float spreadDegrees, float speed)
+    /// <summary>O corpo pisca em vermelho enquanto prepara (igual ao Telegraph).</summary>
+    private void Pulse(float t)
     {
-        if (player == null) return;
-        Vector2 toPlayer = (player.position - origin);
-        float baseAngle = Mathf.Atan2(toPlayer.y, toPlayer.x) * Mathf.Rad2Deg;
-        for (int i = 0; i < count; i++)
+        if (sr != null) sr.color = Color.Lerp(baseColor, new Color(1f, 0.35f, 0.35f, baseColor.a), Mathf.PingPong(t * 8f, 1f));
+    }
+
+    /// <summary>Faixa no chão: fundo claro + preenchimento que cresce com k; pisca quando travada.</summary>
+    private class Lane
+    {
+        public SpriteRenderer bg, fill;
+    }
+
+    private Lane MakeLane(GameObject root) => new Lane
+    {
+        bg = BossFx.MakeSprite("Faixa", BossFx.Pixel, transform.position, Color.clear, BossFx.GroundLayer, 500, root.transform),
+        fill = BossFx.MakeSprite("Carga", BossFx.Pixel, transform.position, Color.clear, BossFx.GroundLayer, 501, root.transform),
+    };
+
+    private static void SetLane(Lane lane, Vector3 from, Vector2 dir, float length, float width, float k, bool locked)
+    {
+        Quaternion rot = Quaternion.Euler(0f, 0f, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
+        lane.bg.transform.SetPositionAndRotation(from + (Vector3)(dir * length * 0.5f), rot);
+        lane.bg.transform.localScale = new Vector3(length, width, 1f);
+        lane.bg.color = new Color(WarnRed.r, WarnRed.g, WarnRed.b, 0.42f + 0.1f * k);
+        lane.fill.transform.SetPositionAndRotation(from + (Vector3)(dir * length * k * 0.5f), rot);
+        lane.fill.transform.localScale = new Vector3(length * k, width, 1f);
+        float blink = locked && Mathf.PingPong(Time.time * 14f, 1f) > 0.5f ? 0.25f : 0f;
+        lane.fill.color = new Color(WarnRed.r, WarnRed.g + blink, WarnRed.b + blink, 0.6f + 0.2f * k);
+    }
+
+    private GameObject FxRoot(string fxName)
+    {
+        GameObject root = new GameObject(fxName);
+        golemFx.Add(root);
+        return root;
+    }
+
+    /// <summary>
+    /// Leque: uma linha vermelha por tiro. Acompanha o player, trava perto do fim (aimAngle) e os
+    /// tiros saem exatamente por cima das linhas. "spots" = círculos de lacaios ao mesmo tempo.
+    /// </summary>
+    private IEnumerator WarnFan(int count, float spread, float duration, List<Vector3> spots = null)
+    {
+        GameObject root = FxRoot("AvisoDoLeque");
+        Lane[] lanes = new Lane[count];
+        for (int i = 0; i < count; i++) lanes[i] = MakeLane(root);
+        List<GroundWarning> circles = SpotWarnings(spots);
+
+        aimAngle = AngleToPlayer();
+        for (float t = 0f; t < duration; t += Time.deltaTime)
         {
-            float a = count == 1 ? baseAngle : baseAngle - spreadDegrees / 2f + spreadDegrees * i / (count - 1);
-            Fire(origin, a, speed);
+            if (life.IsDead) yield break;
+            float k = t / duration;
+            bool locked = k > 0.6f;
+            if (!locked)
+            {
+                aimAngle = AngleToPlayer();
+                if (player != null) Face(player.position);
+            }
+            for (int i = 0; i < count; i++)
+            {
+                float a = FanAngle(aimAngle, count, spread, i) * Mathf.Deg2Rad;
+                Vector2 dir = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                SetLane(lanes[i], Muzzle + (Vector3)(dir * 0.8f), dir, AimLineLength, 0.35f, k, locked);
+            }
+            foreach (GroundWarning c in circles) UpdateWarning(c, k);
+            Pulse(t);
+            yield return null;
         }
+        EndWarn(root, circles);
+    }
+
+    /// <summary>
+    /// Investida: faixa no chão até onde ele vai parar (dashTarget). Com
+    /// "burstRadius", um círculo no fim avisa a rajada que ele solta ao chegar.
+    /// </summary>
+    private IEnumerator WarnDash(float speed, float dashTime, float duration, float burstRadius)
+    {
+        GameObject root = FxRoot("AvisoDaInvestida");
+        Lane lane = MakeLane(root);
+        GroundWarning end = burstRadius > 0f ? SpawnWarning(transform.position, burstRadius) : null;
+        Vector3 bodyOffset = BodyOffset;
+        float width = BodyWidth;
+        dashTarget = transform.position;
+
+        for (float t = 0f; t < duration; t += Time.deltaTime)
+        {
+            if (life.IsDead) yield break;
+            float k = t / duration;
+            bool locked = k > 0.65f;
+            if (!locked && player != null)
+            {
+                dashTarget = AimDash(speed * dashTime);
+                Face(player.position);
+            }
+            Vector3 path = dashTarget - transform.position;
+            path.z = 0f;
+            Vector2 dir = path.sqrMagnitude > 0.001f ? (Vector2)path.normalized : Vector2.down;
+            SetLane(lane, transform.position + bodyOffset, dir, path.magnitude + width * 0.5f, width, k, locked);
+            if (end != null)
+            {
+                Vector3 c = dashTarget + bodyOffset;
+                end.root.transform.position = new Vector3(c.x, c.y, 0f);
+                UpdateWarning(end, k);
+            }
+            Pulse(t);
+            yield return null;
+        }
+        EndWarn(root, null);
+        if (end != null) DestroyFx(end.root);
+    }
+
+    /// <summary>
+    /// Fim da investida: o CENTRO do corpo passa exatamente por cima do player e segue um pouco, sem
+    /// passar da borda do chão da arena. (Antes o ponto era puxado para o raio de voo do chefe, o que
+    /// entortava a direção, e a mira saía dos pés.)
+    /// </summary>
+    private Vector3 AimDash(float reach)
+    {
+        Vector3 center = transform.position + BodyOffset;
+        Vector2 to = PlayerCenter - center;
+        float toPlayer = to.magnitude;
+        if (toPlayer < 0.05f) return transform.position;
+        Vector2 dir = to / toPlayer;
+
+        float distance = reach;
+        if (NavMesh.SamplePosition(PlayerCenter, out NavMeshHit ground, 2f, NavMesh.AllAreas))
+        {
+            // Depois do player, até a borda do chão
+            float beyond = Mathf.Max(0f, reach - toPlayer);
+            if (NavMesh.Raycast(ground.position, ground.position + (Vector3)(dir * beyond), out NavMeshHit edge, NavMesh.AllAreas))
+                beyond = Mathf.Max(0f, Vector2.Distance(ground.position, edge.position) - 0.5f);
+            distance = Mathf.Min(reach, toPlayer + beyond);
+        }
+        Vector3 end = transform.position + (Vector3)(dir * distance);
+        end.z = transform.position.z;
+        return end;
+    }
+
+    private Vector3 PlayerCenter
+    {
+        get
+        {
+            if (player == null) return home;
+            Collider2D c = player.GetComponent<Collider2D>();
+            Vector3 p = c != null ? c.bounds.center : player.position;
+            p.z = 0f;
+            return p;
+        }
+    }
+
+    private IEnumerator DashTo(Vector3 target, float speed, float maxTime)
+    {
+        for (float t = 0f; t < maxTime && Vector2.Distance(transform.position, target) > 0.05f && !life.IsDead; t += Time.deltaTime)
+        {
+            transform.position = Vector3.MoveTowards(transform.position, target, speed * Time.deltaTime);
+            yield return null;
+        }
+    }
+
+    /// <summary>Rajada em volta: círculo no chefe e uma linha curta por direção de tiro.</summary>
+    private IEnumerator WarnBurst(int count, float startAngle, float duration, List<Vector3> spots)
+    {
+        GameObject root = FxRoot("AvisoDaRajada");
+        Lane[] lanes = new Lane[count];
+        for (int i = 0; i < count; i++) lanes[i] = MakeLane(root);
+        GroundWarning ring = SpawnWarning(transform.position, 1.5f);
+        List<GroundWarning> circles = SpotWarnings(spots);
+
+        for (float t = 0f; t < duration; t += Time.deltaTime)
+        {
+            if (life.IsDead) yield break;
+            float k = t / duration;
+            for (int i = 0; i < count; i++)
+            {
+                float a = (startAngle + 360f * i / count) * Mathf.Deg2Rad;
+                Vector2 dir = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                SetLane(lanes[i], transform.position + (Vector3)(dir * 0.8f), dir, AimLineLength * 0.7f, 0.35f, k, k > 0.65f);
+            }
+            UpdateWarning(ring, k);
+            foreach (GroundWarning c in circles) UpdateWarning(c, k);
+            Pulse(t);
+            yield return null;
+        }
+        EndWarn(root, circles);
+        DestroyFx(ring.root);
+    }
+
+    /// <summary>Só os círculos onde os lacaios vão surgir.</summary>
+    private IEnumerator WarnSummon(List<Vector3> spots, float duration)
+    {
+        List<GroundWarning> circles = SpotWarnings(spots);
+        for (float t = 0f; t < duration; t += Time.deltaTime)
+        {
+            if (life.IsDead) yield break;
+            foreach (GroundWarning c in circles) UpdateWarning(c, t / duration);
+            Pulse(t);
+            yield return null;
+        }
+        EndWarn(null, circles);
+    }
+
+    private List<GroundWarning> SpotWarnings(List<Vector3> spots)
+    {
+        List<GroundWarning> circles = new List<GroundWarning>();
+        if (spots != null)
+            foreach (Vector3 p in spots) circles.Add(SpawnWarning(p, 0.8f));
+        return circles;
+    }
+
+    private void EndWarn(GameObject root, List<GroundWarning> circles)
+    {
+        DestroyFx(root);
+        if (circles != null)
+            foreach (GroundWarning c in circles) DestroyFx(c.root);
+        if (sr != null) sr.color = baseColor;
+    }
+
+    private void FireFan(Vector3 origin, int count, float spreadDegrees, float speed, float centerAngle)
+    {
+        for (int i = 0; i < count; i++) Fire(origin, FanAngle(centerAngle, count, spreadDegrees, i), speed);
     }
 
     private void FireRadial(Vector3 origin, int count, float speed, float startAngle)
@@ -426,22 +1116,62 @@ public class BossController : MonoBehaviour
         if (eb != null) eb.Launch(dir, speed);
     }
 
-    private void Summon(int count)
+    // Prefab de cada ponto escolhido (mesma ordem da lista devolvida)
+    private readonly List<GameObject> summonPrefabs = new List<GameObject>();
+    /// <summary>Teste automático: pontos da última invocação.</summary>
+    public static readonly List<Vector3> LastSummon = new List<Vector3>();
+
+    /// <summary>
+    /// Onde os próximos lacaios vão surgir (já respeitando o limite). O ponto devolvido é o do corpo;
+    /// os pés (posição do agente na malha) ficam baseOffset abaixo. Os dois têm de estar no chão da
+    /// arena: alguns mapas têm malha solta fora da sala, e o lacaio nascia preso do outro lado da parede.
+    /// </summary>
+    private List<Vector3> PickSummonPoints(int count)
     {
+        List<Vector3> points = new List<Vector3>();
+        summonPrefabs.Clear();
         minions.RemoveAll(m => m == null);
-        if (minionPrefabs.Count == 0) return;
+        if (minionPrefabs.Count == 0) return points;
 
-        for (int i = 0; i < count && minions.Count < maxMinions; i++)
+        Vector3 floor = player != null ? PlayerCenter : home;
+        bool hasFloor = NavMesh.SamplePosition(floor, out NavMeshHit floorHit, 3f, NavMesh.AllAreas);
+
+        for (int tries = 0; tries < count * 10 && points.Count < count && minions.Count + points.Count < maxMinions; tries++)
         {
-            Vector3 pos = transform.position + (Vector3)(Random.insideUnitCircle.normalized * Random.Range(2f, 4f));
-            pos.z = 0;
-            if (NavMesh.SamplePosition(pos, out NavMeshHit hit, 4f, NavMesh.AllAreas))
-                pos = new Vector3(hit.position.x, hit.position.y, 0);
-            else
-                continue; // sem NavMesh por perto: o lacaio ficaria travado
-
             GameObject prefab = minionPrefabs[Random.Range(0, minionPrefabs.Count)];
-            minions.Add(Instantiate(prefab, pos, Quaternion.identity));
+            NavMeshAgent agentPrefab = prefab.GetComponent<NavMeshAgent>();
+            float lift = agentPrefab != null ? agentPrefab.baseOffset * Mathf.Abs(prefab.transform.lossyScale.y) : 0f;
+
+            Vector3 body = transform.position + (Vector3)(Random.insideUnitCircle.normalized * Random.Range(2f, 4f));
+            body.z = 0f;
+            if (hasFloor && !OnArenaFloor(body, floorHit.position, out _)) continue;
+            if (!OnArenaFloor(body - Vector3.up * lift, hasFloor ? floorHit.position : (Vector3?)null, out Vector3 feet)) continue;
+            body = feet + Vector3.up * lift;
+            if (points.Exists(p => Vector2.Distance(p, body) < 2.6f)) continue; // colados, um empurra o outro para fora do círculo
+            points.Add(body);
+            summonPrefabs.Add(prefab);
+        }
+        return points;
+    }
+
+    private bool OnArenaFloor(Vector3 point, Vector3? connectedTo, out Vector3 onMesh)
+    {
+        onMesh = point;
+        if (!NavMesh.SamplePosition(point, out NavMeshHit hit, 0.6f, NavMesh.AllAreas)) return false;
+        onMesh = new Vector3(hit.position.x, hit.position.y, 0f);
+        if (gate != null && !gate.IsInside(onMesh)) return false;
+        if (!connectedTo.HasValue) return true;
+        NavMeshPath path = new NavMeshPath();
+        return NavMesh.CalculatePath(connectedTo.Value, hit.position, NavMesh.AllAreas, path) && path.status == NavMeshPathStatus.PathComplete;
+    }
+
+    private void SummonAt(List<Vector3> points)
+    {
+        LastSummon.Clear();
+        for (int i = 0; i < points.Count && i < summonPrefabs.Count; i++)
+        {
+            minions.Add(Instantiate(summonPrefabs[i], points[i], Quaternion.identity));
+            LastSummon.Add(points[i]);
         }
     }
     #endregion
@@ -467,6 +1197,11 @@ public class BossController : MonoBehaviour
     private static readonly Color GlowRed = new Color(1f, 0.22f, 0.12f);
     private static readonly Color CoreBlue = new Color(0.4f, 0.85f, 1f);
     private static readonly Color WarnColor = new Color(1f, 0.28f, 0.15f);
+
+    /// <summary>Rainha e Diretor: vermelho mais forte, para aparecer em cima da grama e do piso claro.</summary>
+    private static readonly Color WarnRed = new Color(1f, 0.06f, 0.08f);
+    private Color Warn => bossId == BossId.Golem ? WarnColor : WarnRed;
+    private float WarnBoost => bossId == BossId.Golem ? 0f : 0.2f;
 
     private const float GolemChestHeight = 1.1f;   // peito em relação ao pivô (que fica nos pés)
     private const float GolemSlamDamageRadiusBonus = 0.15f;
@@ -546,12 +1281,17 @@ public class BossController : MonoBehaviour
         return BossFx.AddLight(go, color, 0f, radius);
     }
 
-    private void CleanupGolem()
+    private void ClearFx()
     {
-        damageMultiplier = 1f;
         foreach (GameObject go in golemFx)
             if (go != null) Destroy(go);
         golemFx.Clear();
+    }
+
+    private void CleanupGolem()
+    {
+        damageMultiplier = 1f;
+        ClearFx();
         if (golemGlow != null) Destroy(golemGlow.gameObject);
         if (golemCore != null) Destroy(golemCore.gameObject);
         if (planted) transform.position = anchor;
@@ -779,13 +1519,13 @@ public class BossController : MonoBehaviour
         w.root.transform.position = new Vector3(center.x, center.y, 0f);
         golemFx.Add(w.root);
 
-        w.fill = BossFx.MakeSprite("Carga", BossFx.Disc, center, new Color(WarnColor.r, WarnColor.g, WarnColor.b, 0.25f),
+        w.fill = BossFx.MakeSprite("Carga", BossFx.Disc, center, new Color(Warn.r, Warn.g, Warn.b, 0.25f),
                                    BossFx.GroundLayer, 500, w.root.transform);
         w.fill.transform.localScale = Vector3.zero;
-        w.ring = BossFx.MakeSprite("Borda", BossFx.Ring, center, new Color(WarnColor.r, WarnColor.g, WarnColor.b, 0.5f),
+        w.ring = BossFx.MakeSprite("Borda", BossFx.Ring, center, new Color(Warn.r, Warn.g, Warn.b, 0.5f),
                                    BossFx.GroundLayer, 501, w.root.transform);
         w.ring.transform.localScale = Vector3.one * radius * 2f;
-        w.light = BossFx.AddLight(w.root, WarnColor, 0f, radius * 1.3f);
+        w.light = BossFx.AddLight(w.root, Warn, 0f, radius * 1.3f);
         return w;
     }
 
@@ -794,9 +1534,9 @@ public class BossController : MonoBehaviour
     {
         if (w == null || w.root == null) return;
         w.fill.transform.localScale = Vector3.one * w.radius * 2f * k;
-        w.fill.color = new Color(WarnColor.r, WarnColor.g, WarnColor.b, 0.22f + 0.23f * k);
+        w.fill.color = new Color(Warn.r, Warn.g, Warn.b, 0.22f + 0.23f * k + WarnBoost);
         float blink = k > 0.75f && Mathf.PingPong(Time.time * 14f, 1f) > 0.5f ? 1f : 0f;
-        w.ring.color = new Color(1f, WarnColor.g + 0.55f * blink, WarnColor.b + 0.4f * blink, 0.5f + 0.5f * k);
+        w.ring.color = new Color(1f, Warn.g + 0.55f * blink, Warn.b + 0.4f * blink, 0.5f + 0.5f * k);
         if (w.light != null) w.light.intensity = 1.4f * k;
     }
 
@@ -1325,6 +2065,8 @@ public class BossController : MonoBehaviour
         foreach (GameObject m in minions)
             if (m != null) Destroy(m);
         minions.Clear();
+        ClearFx(); // avisos vermelhos no chão
+        foreach (EnemyBullet b in FindObjectsOfType<EnemyBullet>()) Destroy(b.gameObject); // tiros no ar
         if (bossId == BossId.Golem) CleanupGolem();
     }
 }

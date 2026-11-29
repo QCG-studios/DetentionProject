@@ -14,7 +14,7 @@ public static class QuestTracker
     }
 
     // Os nomes dos objetos nas cenas nem sempre batem com o prefab (ex.: gárgulas chamadas
-    // "GreenSlime Variant" no Campus Leste), então as gosmas contam só na Caverna dos Slimes.
+    // "GreenSlime Variant" no Campus Leste): o tipo vem do desenho (EnemyMovement.IsSlime/IsGargoyle).
     private static bool IsSlimeCave => SceneManager.GetActiveScene().name == nameof(Loader.Scene.SlimeCave);
 
     private static void OnEnemyKilled(EnemyLife enemy)
@@ -37,17 +37,33 @@ public static class QuestTracker
             }
         }
 
-        // Ronalda (opcional): 15 gosmas
-        if (d.ronaldaQuest == QuestState.Active && IsSlimeCave)
+        EnemyMovement kind = enemy.GetComponent<EnemyMovement>();
+
+        // Ronalda (opcional): pedaços de gárgula
+        if (d.ronaldaQuest == QuestState.Active && kind != null && kind.IsGargoyle)
         {
-            d.ronaldaSlimeKills++;
+            d.ronaldaGargoyleKills++;
             changed = true;
-            if (d.ronaldaSlimeKills < GameProgress.RonaldaSlimesNeeded)
-                GameUI.Instance.ShowMessage($"Gosmas para a Ronalda: {d.ronaldaSlimeKills}/{GameProgress.RonaldaSlimesNeeded}", 1.2f);
-            if (d.ronaldaSlimeKills >= GameProgress.RonaldaSlimesNeeded)
+            if (d.ronaldaGargoyleKills < GameProgress.RonaldaGargoylesNeeded)
+                GameUI.Instance.ShowMessage($"Pedaços de gárgula: {d.ronaldaGargoyleKills}/{GameProgress.RonaldaGargoylesNeeded}", 1.2f);
+            else
             {
                 d.ronaldaQuest = QuestState.ReadyToTurnIn;
-                GameUI.Instance.ShowMessage("Você juntou 15 gosmas! Leve para a Ronalda.");
+                GameUI.Instance.ShowMessage($"Você juntou {GameProgress.RonaldaGargoylesNeeded} pedaços de gárgula! Leve para a Ronalda.");
+            }
+        }
+
+        // Otton (opcional): desafio dos slimes (qualquer slime conta)
+        if (d.ottonQuest == QuestState.Active && kind != null && kind.IsSlime)
+        {
+            d.ottonSlimeKills++;
+            changed = true;
+            if (d.ottonSlimeKills < GameProgress.OttonSlimes)
+                GameUI.Instance.ShowMessage($"Desafio do Otton: {d.ottonSlimeKills}/{GameProgress.OttonSlimes} slimes", 1.2f);
+            else
+            {
+                d.ottonQuest = QuestState.ReadyToTurnIn;
+                GameUI.Instance.ShowMessage("Desafio completo! Volte para o Otton, na Caverna.");
             }
         }
 

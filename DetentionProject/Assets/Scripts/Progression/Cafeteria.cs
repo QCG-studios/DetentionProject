@@ -16,6 +16,10 @@ public class Cafeteria : MonoBehaviour
 {
     public float interactRange = 1.4f;
 
+    private static Cafeteria restingAt;
+    /// <summary>O player está descansando agora (os inimigos ficam congelados).</summary>
+    public static bool IsResting => restingAt != null && restingAt.resting;
+
     private static Sprite machineSprite;
     private static Sprite puffSprite;
 
@@ -275,6 +279,7 @@ public class Cafeteria : MonoBehaviour
     private IEnumerator Rest()
     {
         resting = true;
+        restingAt = this;
         prompt.gameObject.SetActive(false);
         PlayerInputReader playerInput = input;
         if (playerInput != null) playerInput.DisablePlayerAction();
@@ -289,6 +294,7 @@ public class Cafeteria : MonoBehaviour
         if (life != null) life.Heal(life.MaxHealth);
         PlayerItems.RefillCoffee();
         PlayerOrbs.Refill();
+        EnemyMovement.ReturnAllHome(); // com a tela preta: inimigos voltam ao lugar original
         Vector3 spot = transform.position + Vector3.down * 1.1f;
         GameProgress.SetCheckpoint(gameObject.scene.name, spot);
         if (player != null)

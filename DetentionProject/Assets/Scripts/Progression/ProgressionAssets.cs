@@ -7,7 +7,7 @@ using UnityEngine;
 [CreateAssetMenu(menuName = "Progression/Progression Assets", fileName = "ProgressionAssets")]
 public class ProgressionAssets : ScriptableObject
 {
-    [Tooltip("NPC da quest opcional das gosmas, colocado no Campus Leste.")]
+    [Tooltip("NPC da quest opcional das gárgulas, colocado no Campus Leste.")]
     public GameObject ronaldaPrefab;
     [Tooltip("Posição da Ronalda em relação à Laura no Campus Leste.")]
     public Vector2 ronaldaOffsetFromLaura = new Vector2(2.5f, 0f);
@@ -16,7 +16,7 @@ public class ProgressionAssets : ScriptableObject
     public GameObject gabrielaPrefab;
     [Tooltip("Marcelo, irmão da Gabriela, que aparece cercado de slimes no Campus Leste durante a missão.")]
     public GameObject marceloPrefab;
-    [Tooltip("Otto, na Caverna: dá os orbes que faltam.")]
+    [Tooltip("Otton, na Caverna: missão de slimes que dá um orbe.")]
     public GameObject ottoPrefab;
 
     [Tooltip("Espada que fica na sala do diretor (Interiores da escola).")]

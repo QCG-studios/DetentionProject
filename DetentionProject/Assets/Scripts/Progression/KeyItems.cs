@@ -42,7 +42,7 @@ public static class KeyItems
             effect = "Permite atacar.", whereHint = "Alguém comentou sobre a sala do diretor...",
             spriteSheet = "Sprites/Items/Weapons", rawRect = new Rect(2, 70, 28, 4) } },
         { KeyItem.Coffee, new Info { name = "Caneca de Café", description = "O santo suco dos estudantes, te permite lutar mais um pouco quando as coisas ficam difíceis.",
-            effect = "Recupera vida. As cargas voltam ao descansar numa cafeteira.", whereHint = "Talvez alguém no campus precise de ajuda.",
+            effect = "Recupera vida. As cargas voltam ao descansar numa cafeteira.", whereHint = "Talvez alguém da escola tenha uma sobrando...",
             spriteSheet = "Sprites/Items/Items", rawRect = new Rect(20, 162, 10, 11) } },
         { KeyItem.CandyBag, new Info { name = "Pão de Queijo", description = "O pão de queijo da Laura. Ainda está quentinho... e um pouco grudento de gosma.",
             effect = "Item de missão.", whereHint = "Algo se perdeu numa caverna...",

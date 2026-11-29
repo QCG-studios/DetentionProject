@@ -50,6 +50,16 @@ public static class AgentPush
         agent.isStopped = false;
     }
 
+    /// <summary>Leva o inimigo direto para um lugar (corpo e simulação), cancelando empurrões.</summary>
+    public static void Teleport(NavMeshAgent agent, Vector3 bodyPosition)
+    {
+        State s = Get(agent);
+        if (agent.updatePosition) s.offset = agent.transform.position - agent.nextPosition;
+        s.id++;
+        s.until = 0f;
+        Finish(agent, bodyPosition, s.offset);
+    }
+
     /// <summary>Recoloca a simulação do agent embaixo do corpo, sem mover o corpo.</summary>
     private static void Finish(NavMeshAgent agent, Vector3 bodyPosition, Vector3 offset)
     {

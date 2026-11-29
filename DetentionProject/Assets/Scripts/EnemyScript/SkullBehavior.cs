@@ -11,7 +11,9 @@ public class SkullBehavior : EnemyMovement
     private bool isExploding = false;
     protected new void Update()
     {
+        if (HandleFreeze()) return;
         if (!EnsureNavMesh()) return;
+        CaptureHome();
         DetectPlayer();
 
         if (isTargetDefined && !isExploding)
@@ -67,6 +69,21 @@ public class SkullBehavior : EnemyMovement
         }
     }
 
+    protected override void ReturnHome()
+    {
+        if (!isExploding) base.ReturnHome();
+    }
+
+    /// <summary>Espera que não anda enquanto os inimigos estão congelados (conversa, cutscene).</summary>
+    private static IEnumerator WaitUnfrozen(float seconds)
+    {
+        while (seconds > 0f)
+        {
+            if (!EnemyFreeze.Active) seconds -= Time.deltaTime;
+            yield return null;
+        }
+    }
+
     private IEnumerator Explode()
     {
         isExploding = true;
@@ -75,13 +92,13 @@ public class SkullBehavior : EnemyMovement
         animator.SetTrigger("Death");
         rigidbody2D.bodyType = RigidbodyType2D.Static;
 
-        yield return new WaitForSeconds(explosionDelay);
+        yield return WaitUnfrozen(explosionDelay);
         if (explosionCollider != null)
         {
             explosionCollider.SetActive(true);
         }
 
-        yield return new WaitForSeconds(explosionDelay);
+        yield return WaitUnfrozen(explosionDelay);
 
         Destroy(gameObject, 0.2f); 
     }

@@ -9,7 +9,7 @@ public enum QuestNpc
     Bruno,
     Gabriela,
     Marcelo,
-    Otto
+    Otton
 }
 
 /// <summary>
@@ -34,7 +34,7 @@ public class QuestGiver : MonoBehaviour
             case QuestNpc.Bruno: return Bruno();
             case QuestNpc.Gabriela: return Gabriela();
             case QuestNpc.Marcelo: return Marcelo();
-            case QuestNpc.Otto: return Otto();
+            case QuestNpc.Otton: return Otton();
         }
         return false;
     }
@@ -120,10 +120,14 @@ public class QuestGiver : MonoBehaviour
                 "Você conseguiu! Boa!",
                 "Essas criaturas estão aparecendo desde que o diretor sumiu... e lá fora deve estar pior.",
                 "A Laura foi para o Campus Leste antes de tudo começar e ainda não voltou. Você podia ver se ela está bem?",
-                "Ah, e o Bruno, do Campus Oeste, disse que achou um amuleto esquisito por lá. Toma cuidado, tá?",
+                "Ah, e o Bruno, do Campus Oeste, disse que achou um amuleto esquisito por lá.",
+                "Antes de sair, leva minha caneca de café. O santo suco dos estudantes!",
+                "Ela tem poucas cargas, mas toda cafeteira que você achar serve pra descansar e encher a caneca de novo.",
+                "Toma cuidado, tá?",
             }, () =>
             {
                 d.aliceStep = AliceStep.Done;
+                if (!d.hasCoffee) KeyItems.Grant(KeyItem.Coffee, transform.position);
                 GameProgress.Save();
             });
             return true;
@@ -160,22 +164,38 @@ public class QuestGiver : MonoBehaviour
                 Say("Laura", new List<string>
                 {
                     "Meu pão de queijo! Obrigada!",
-                    "Toma, leva minha caneca de café. O santo suco dos estudantes!",
-                    "Ela tem poucas cargas...",
-                    "...mas toda cafeteira que você achar por aí serve pra descansar e encher a caneca de novo.",
+                    "Enquanto eu fugia da caverna, achei uma esfera azul brilhando no chão.",
+                    "Uma igualzinha estourou do meu lado e os slimes saíram voando! Fica com esta, você vai precisar mais do que eu.",
                     "Agora... dizem que tem algo enorme dormindo no fundo daquela caverna. Boa sorte!",
                 }, () =>
                 {
                     d.lauraQuest = QuestState.Done;
                     d.hasCandyBag = false;
-                    KeyItems.Grant(KeyItem.Coffee, transform.position);
+                    GiveLauraOrb();
                 });
                 return true;
 
             default:
+                // Save de antes desta mudança: a Laura já tinha dado o café, falta o orbe
+                if (!d.lauraGaveOrb && d.orbsOwned < GameProgress.OrbsMax)
+                {
+                    Say("Laura", new List<string>
+                    {
+                        "Ah, espera! Eu achei uma esfera azul quando fugia da caverna.",
+                        "Uma igualzinha estourou do meu lado e os slimes saíram voando! Fica com esta.",
+                    }, GiveLauraOrb);
+                    return true;
+                }
                 Say("Laura", new List<string> { "Oi! Quer uma bala?" });
                 return true;
         }
+    }
+
+    private void GiveLauraOrb()
+    {
+        GameProgress.Data.lauraGaveOrb = true;
+        GameProgress.Save();
+        PlayerOrbs.GrantOrb(transform.position);
     }
 
     private bool Ronalda()
@@ -187,18 +207,18 @@ public class QuestGiver : MonoBehaviour
                 Say("Ronalda", new List<string>
                 {
                     "Ei cara... você pode me dar uma ajudinha?",
-                    $"Eu precisava de umas {GameProgress.RonaldaSlimesNeeded} gosmas pra um experimento... Claro que pago bem!",
-                    "É só derrotar os slimes da Caverna dos Slimes, dentro da caverna aqui do leste.",
+                    $"Eu precisava de uns {GameProgress.RonaldaGargoylesNeeded} pedaços de gárgula pra um experimento... Claro que pago bem!",
+                    "É só derrotar as gárgulas que ficam rondando aqui pelo campus.",
                 }, () =>
                 {
                     d.ronaldaQuest = QuestState.Active;
-                    d.ronaldaSlimeKills = 0;
+                    d.ronaldaGargoyleKills = 0;
                     GameProgress.Save();
                 });
                 return true;
 
             case QuestState.Active:
-                Say("Ronalda", new List<string> { $"Anda logo, não tenho o dia todo. ({d.ronaldaSlimeKills}/{GameProgress.RonaldaSlimesNeeded} gosmas)" });
+                Say("Ronalda", new List<string> { $"Anda logo, não tenho o dia todo. ({d.ronaldaGargoyleKills}/{GameProgress.RonaldaGargoylesNeeded} pedaços de gárgula)" });
                 return true;
 
             case QuestState.ReadyToTurnIn:
@@ -319,34 +339,44 @@ public class QuestGiver : MonoBehaviour
         return true;
     }
 
-    // Otto, na Caverna: dá os 2 orbes que faltam a quem já terminou a missão da Gabriela.
-    private bool Otto()
+    // Otton, na Caverna: missão de slimes; dá um orbe azul.
+    private bool Otton()
     {
         ProgressData d = GameProgress.Data;
         if (d.ottoGaveOrbs)
         {
-            Say("Otto", new List<string> { "Dê o seu 100%! Dificuldades abrem oportunidades! Não desista, cara!" });
+            Say("Otton", new List<string> { "Dê o seu 100%! Dificuldades abrem oportunidades! Não desista, cara!" });
             return true;
         }
-        if (d.gabrielaStep != GabrielaStep.Done)
+        if (d.ottonQuest == QuestState.NotStarted)
         {
-            Say("Otto", new List<string>
+            Say("Otton", new List<string>
             {
-                "Dê o seu 100%! Dificuldades abrem oportunidades! Não desista, cara!",
-                "Eu tenho umas esferas aqui... mas a Gabriela pediu para só dar a quem ajudasse o irmão dela.",
+                "Dê o seu 100%! Dificuldades abrem oportunidades!",
+                "Eu vim treinar aqui na caverna, mas os slimes não me deixam em paz nem um minuto.",
+                $"Que tal um desafio? Derrota {GameProgress.OttonSlimes} slimes, e eu te dou uma esfera azul que achei por aqui!",
+            }, () =>
+            {
+                d.ottonQuest = QuestState.Active;
+                d.ottonSlimeKills = 0;
+                GameProgress.Save();
             });
             return true;
         }
-        Say("Otto", new List<string>
+        if (d.ottonQuest == QuestState.Active)
         {
-            "Você ajudou o Marcelo e a Gabriela? Isso sim é dar 100%!",
-            "Eu guardei as últimas duas esferas. São suas, você fez por merecer!",
-            "Não desista, cara!",
+            Say("Otton", new List<string> { $"Não desista, cara! Ainda tem slime por aí! ({d.ottonSlimeKills}/{GameProgress.OttonSlimes})" });
+            return true;
+        }
+        Say("Otton", new List<string>
+        {
+            $"{GameProgress.OttonSlimes} slimes? Isso sim é dar 100%!",
+            "Toma a esfera, você fez por merecer. Não desista, cara!",
         }, () =>
         {
+            d.ottonQuest = QuestState.Done;
             d.ottoGaveOrbs = true;
             GameProgress.Save();
-            PlayerOrbs.GrantOrb(transform.position);
             PlayerOrbs.GrantOrb(transform.position);
         });
         return true;
