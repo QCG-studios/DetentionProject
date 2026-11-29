@@ -31,6 +31,10 @@ MonoBehaviour:
   slamSound: {fileID: 8300000, guid: b7f8695cf65a4f24eb37544298821146, type: 3}
   fireballSound: {fileID: 8300000, guid: a652877b012108e41871f867ada9f176, type: 3}
   orbSound: {fileID: 8300000, guid: 1d74880bed4586644a16a79a2d9dc8af, type: 3}
+  transformChargeSound: {fileID: 8300000, guid: d1afd3f4d23c24f418ffc315afb04965, type: 3}
+  transformBurstSound: {fileID: 8300000, guid: f1cb5d83282f2904a85f73111d068616, type: 3}
+  cutInSound: {fileID: 8300000, guid: f11db4559b3ffff45b62e9327fc5535d, type: 3}
+  slashSound: {fileID: 8300000, guid: 88b1cbe3caa3fee4b8b103b5edd7aba9, type: 3}
   itemGetSound: {fileID: 8300000, guid: d654174ef194bd7479bf4b8d8f753318, type: 3}
   uiMoveSound: {fileID: 8300000, guid: 35cf7766e9e2aa542811e896fde57989, type: 3}
   walletOpenSound: {fileID: 8300000, guid: b83bf8726a7fac349a54389f0c57cda6, type: 3}

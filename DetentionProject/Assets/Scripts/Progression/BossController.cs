@@ -16,7 +16,9 @@ using UnityEngine.Rendering.Universal;
 /// Golem: anda devagar pelo NavMesh; golpe pesado no chão, arremesso de pedra, chuva de pedras
 ///        e investida, sempre anunciados (carrega o golpe). Depois do golpe pesado, da chuva e
 ///        da investida que erra ele fica cansado/preso com o núcleo exposto (toma dano dobrado).
-/// Diretor: padrões estilo bullet hell. Fase 1: leques alternados, espiral, anéis com brecha e
+/// Diretor: escamas em brasa (não toma dano); a cada três padrões o outro personagem aparece (CutIn +
+///          PartnerAssist), dá uma espadada e ele fica atordoado por alguns segundos: é a hora de bater.
+///          Padrões estilo bullet hell. Fase 1: leques alternados, espiral, anéis com brecha e
 ///          teletransportes. Abaixo de 50%: espiral que inverte, paredes de fogo, flor, investidas
 ///          com rastro, caveiras + leques, jaula, mais anéis e raios de portais de fogo.
 /// </summary>
@@ -50,7 +52,7 @@ public class BossController : MonoBehaviour
     /// <summary>Há uma luta de chefe acontecendo? (tranca as saídas da arena)</summary>
     public static bool FightRunning => current != null && current.isActiveAndEnabled && current.fightStarted && !current.life.IsDead;
     /// <summary>Encostar no chefe machuca? (Rainha: só durante a investida; o Golem nunca, só pelos golpes.)</summary>
-    public bool DealsContactDamage => bossId != BossId.QueenBee || Time.time < queenContactUntil;
+    public bool DealsContactDamage => bossId == BossId.Director ? !directorOpen : bossId != BossId.QueenBee || Time.time < queenContactUntil;
     private float queenContactUntil;
     /// <summary>Contadores do teste automático.</summary>
     public static readonly int[] GolemAttackCounts = new int[4];
@@ -129,10 +131,23 @@ public class BossController : MonoBehaviour
             yield return new WaitForSeconds(0.2f);
         }
 
-        GameUI.Instance.ShowBossBar(GameProgress.BossDisplayName(bossId));
-        GameUI.Instance.ShowMessage(IntroText(), 2.5f);
-        if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(4f, 0.6f);
-        yield return new WaitForSeconds(1.5f);
+        if (bossId == BossId.Director)
+        {
+            // O Diretor fala e vira dragão antes da luta
+            DirectorIntro intro = FindObjectOfType<DirectorIntro>();
+            IsInvulnerable = true;
+            if (intro != null) yield return intro.Reveal();
+            IsInvulnerable = false;
+            GameUI.Instance.ShowBossBar(GameProgress.BossDisplayName(bossId));
+            yield return new WaitForSeconds(0.9f);
+        }
+        else
+        {
+            GameUI.Instance.ShowBossBar(GameProgress.BossDisplayName(bossId));
+            GameUI.Instance.ShowMessage(IntroText(), 2.5f);
+            if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(4f, 0.6f);
+            yield return new WaitForSeconds(1.5f);
+        }
 
         while (!life.IsDead)
         {
@@ -161,7 +176,7 @@ public class BossController : MonoBehaviour
         {
             case BossId.QueenBee: return "A Abelha Rainha protege a floresta!";
             case BossId.Golem: return "O Golem Guardião despertou!";
-            default: return "O Diretor: \"Você não deveria estar aqui, aluno.\"";
+            default: return "";
         }
     }
 
@@ -250,7 +265,7 @@ public class BossController : MonoBehaviour
 
     // ----- Diretor: padrões estilo bullet hell ---------------------------------------------
     // Muitos tiros com brechas, sempre anunciados em vermelho. Não repete o mesmo padrão
-    // duas vezes seguidas e, a cada três, para um pouco para respirar (hora de bater). Ficam lentos
+    // duas vezes seguidas; a cada três, o outro personagem abre uma brecha (DirectorOpening). Ficam lentos
     // de propósito: os anéis entre espirais, a flor (as pétalas dependem da curva), o rastro da
     // investida e a jaula (precisa dar tempo de sair).
 
@@ -300,12 +315,179 @@ public class BossController : MonoBehaviour
         }
 
         patternsSincePause++;
-        if (patternsSincePause >= 3)
+        if (patternsSincePause >= PatternsPerOpening && ForcedPattern < 0)
         {
             patternsSincePause = 0;
-            yield return new WaitForSeconds(phaseTwo ? 2.2f : 2.6f);
+            yield return new WaitForSeconds(0.5f);
+            yield return DirectorOpening();
         }
         else yield return new WaitForSeconds(phaseTwo ? 0.9f : 1.2f);
+    }
+
+    // ----- Diretor: escamas em brasa e a brecha aberta pelo outro personagem ------------------
+    // Grudar nele e bater sem parar não funciona: fora da brecha os golpes ricocheteiam e empurram.
+
+    private const int PatternsPerOpening = 3; // a ajuda aparece umas três vezes na luta
+    private const float OpeningTime = 7f;
+    private const int PartnerDamage = 8;
+    private bool directorOpen;
+    private PixelFireTrail scaleFire;
+    private float scaleEmit, lastShieldHit = -10f;
+    private bool shieldHintShown;
+    /// <summary>Teste automático.</summary>
+    public static int OpeningCount, ShieldHits;
+
+    /// <summary>Escamas em brasa: não toma dano (só o Diretor, fora da brecha).</summary>
+    public bool IsShielded => bossId == BossId.Director && fightStarted && !directorOpen && !IsInvulnerable && !life.IsDead;
+
+    private PixelFireTrail ScaleFire
+    {
+        get
+        {
+            if (scaleFire == null)
+                scaleFire = PixelFireTrail.Create("EscamasEmBrasa", BossFx.MakeSprite("Molde", BossFx.Pixel, home, Color.clear, "Default", 0, FxRoot("MoldeDoFogo").transform).sharedMaterial,
+                                                  sr.sortingLayerID, sr.sortingOrder + 1, gameObject.scene);
+            return scaleFire;
+        }
+    }
+
+    /// <summary>Caixa do corpo. (O colisor desliga por um instante quando leva golpe e o "bounds" dele zera.)</summary>
+    private Bounds BodyBox
+    {
+        get
+        {
+            BoxCollider2D box = Body as BoxCollider2D;
+            if (box == null) return Body.bounds;
+            return new Bounds(transform.position + (Vector3)box.offset, box.size);
+        }
+    }
+
+    private void Update()
+    {
+        if (bossId != BossId.Director || !IsShielded || sr == null || sr.color.a < 0.6f) return;
+        // Brasas subindo em volta do corpo: mostra que ele está protegido
+        Bounds b = BodyBox;
+        for (scaleEmit += Time.deltaTime * 38f; scaleEmit >= 1f; scaleEmit -= 1f)
+        {
+            float a = Random.value * Mathf.PI * 2f;
+            Vector2 p = new Vector2(b.center.x + Mathf.Cos(a) * b.extents.x * 1.05f, b.min.y + b.extents.y * 0.35f + Mathf.Sin(a) * b.extents.y * 0.4f);
+            ScaleFire.Spray(p, new Vector2(-Mathf.Sin(a) * 2f, Random.Range(1.5f, 3.5f)), Random.Range(0.5f, 1f), Random.Range(1f, 3.5f), 0.5f);
+        }
+    }
+
+    /// <summary>Golpe nas escamas: ricocheteia, solta faíscas e empurra o player (sem dano).</summary>
+    public void OnShieldHit()
+    {
+        if (Time.time - lastShieldHit < 0.1f) return;
+        lastShieldHit = Time.time;
+        ShieldHits++;
+        FindPlayer();
+        Vector3 at = BodyBox.center;
+        if (player != null)
+        {
+            Vector3 p = PlayerCenter;
+            at = BodyBox.ClosestPoint(p);
+            Vector2 away = p - BodyBox.center;
+            if (Vector2.Distance(p, at) < 2.2f) PushPlayer(away, 2.2f);
+        }
+        ScaleFire.Burst(at, 16, 6f);
+        BossFx.Shockwave(at, 0.9f, new Color(1f, 0.75f, 0.3f, 0.9f), 0.25f);
+        if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(2f, 0.12f);
+        ProgressionAssets assets = ProgressionAssets.Instance;
+        if (assets != null) GameSfx.Play(assets.rockSound, 0.5f, 1.5f, 1.7f);
+        if (shieldHintShown) return;
+        shieldHintShown = true;
+        GameUI.Instance.ShowMessage("A espada não atravessa as escamas em brasa!\nAguente os ataques até surgir uma brecha.", 3f);
+    }
+
+    private void PushPlayer(Vector2 direction, float distance)
+    {
+        PlayerMovement movement = player != null ? player.GetComponent<PlayerMovement>() : null;
+        if (movement == null) return;
+        if (direction.sqrMagnitude < 0.01f) direction = Vector2.down;
+        movement.Push(direction, distance, 0.16f);
+    }
+
+    /// <summary>
+    /// Brecha: os tiros somem, o outro personagem aparece no cut-in, golpeia o Diretor e ele fica
+    /// atordoado (toma dano e não machuca encostando). No fim as escamas reacendem e afastam o player.
+    /// </summary>
+    private IEnumerator DirectorOpening()
+    {
+        FindPlayer();
+        if (player == null || life.IsDead) yield break;
+        OpeningCount++;
+        foreach (EnemyBullet b in FindObjectsOfType<EnemyBullet>())
+        {
+            BossFx.Shockwave(b.transform.position, 0.4f, new Color(1f, 0.7f, 0.4f, 0.8f), 0.2f);
+            Destroy(b.gameObject);
+        }
+
+        FightCamera view = FightCamera.Frame(player, transform, Vector3.up * 2f);
+        yield return CutIn.Play(PartnerAssist.PartnerName);
+        FindPlayer();
+        if (player == null) yield break;
+        yield return PartnerAssist.Strike(player, new Vector3(transform.position.x, transform.position.y + 0.6f, 0f), home.x - 10.5f, home.x + 10.5f, sr);
+
+        directorOpen = true;
+        Vector3 chest = BodyBox.center;
+        ScaleFire.Burst(chest, 110, 11f);
+        BossFx.Shockwave(chest, 3.5f, new Color(1f, 0.8f, 0.45f, 0.9f), 0.4f);
+        int hit = Mathf.Min(PartnerDamage, Mathf.CeilToInt(life.Health) - 1); // o golpe final é do player
+        if (hit > 0) life.TakeDamage(hit, Vector2.zero);
+        if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(8f, 0.35f);
+        view.Invoke(nameof(FightCamera.Release), 0.7f);
+        yield return DirectorStunned(OpeningTime);
+        directorOpen = false;
+        if (life.IsDead) yield break;
+
+        // As escamas reacendem
+        ScaleFire.Burst(BodyBox.center, 70, 8f);
+        BossFx.Shockwave(transform.position, 4f, new Color(1f, 0.5f, 0.25f, 0.9f), 0.4f);
+        ProgressionAssets assets = ProgressionAssets.Instance;
+        if (assets != null) GameSfx.Play(assets.fireballSound, 0.8f, 0.7f, 0.8f);
+        FindPlayer();
+        if (player != null && Vector2.Distance(PlayerCenter, BodyBox.ClosestPoint(PlayerCenter)) < 2.4f)
+            PushPlayer(PlayerCenter - BodyBox.center, 3.2f);
+        yield return new WaitForSeconds(0.6f);
+    }
+
+    private IEnumerator DirectorStunned(float duration)
+    {
+        Animator anim = GetComponent<Animator>();
+        if (anim != null) anim.speed = 0.3f;
+        Vector3 rest = transform.position;
+        GameObject stars = FxRoot("EstrelasDiretor");
+        SpriteRenderer[] star = new SpriteRenderer[4];
+        for (int i = 0; i < star.Length; i++)
+            star[i] = BossFx.MakeSprite("Estrela", BossFx.Star, rest, new Color(1f, 0.92f, 0.35f), sr.sortingLayerName, sr.sortingOrder + 6, stars.transform);
+
+        Color tired = new Color(0.55f, 0.55f, 0.72f, baseColor.a), hot = new Color(1f, 0.45f, 0.35f, baseColor.a);
+        float smoke = 0f;
+        for (float t = 0f; t < duration && !life.IsDead; t += Time.deltaTime)
+        {
+            float left = duration - t;
+            bool waking = left < 0.9f; // aviso de que as escamas vão reacender
+            transform.position = rest + (waking ? new Vector3(Mathf.Round(Mathf.Sin(t * 60f)) / 16f, 0f, 0f)
+                                                : new Vector3(0f, -0.15f * Mathf.SmoothStep(0f, 1f, t / 0.3f), 0f));
+            sr.color = waking ? Color.Lerp(tired, hot, Mathf.PingPong(left * 9f, 1f)) : Color.Lerp(baseColor, tired, t / 0.25f);
+            for (int i = 0; i < star.Length; i++)
+            {
+                float a = t * 4f + i * Mathf.PI * 2f / star.Length;
+                star[i].transform.position = rest + new Vector3(Mathf.Cos(a) * 1.1f, 4.3f + Mathf.Sin(a) * 0.35f, 0f);
+                star[i].enabled = !waking;
+            }
+            if ((smoke -= Time.deltaTime) <= 0f)
+            {
+                smoke = 0.5f;
+                BossFx.Dust(rest + new Vector3(Random.Range(-1.4f, 1.4f), Random.Range(0.2f, 2f), 0f), 1, 0.3f, 0.8f);
+            }
+            yield return null;
+        }
+        DestroyFx(stars);
+        if (anim != null) anim.speed = 1f;
+        transform.position = rest;
+        sr.color = baseColor;
     }
 
     /// <summary>De onde saem os tiros: o centro do corpo no Diretor; o pivô nos outros.</summary>
@@ -733,12 +915,9 @@ public class BossController : MonoBehaviour
         if (bossId == BossId.Director)
         {
             foreach (EnemyBullet b in FindObjectsOfType<EnemyBullet>()) Destroy(b.gameObject); // começa a fase 2 com a tela limpa
-            GameUI.Instance.ShowMessage("O Diretor revela sua verdadeira forma!", 2.5f);
-            Animator anim = GetComponent<Animator>();
-            if (anim != null) anim.SetTrigger("Death"); // no Animator do Diretor, "Death" leva à forma de dragão
+            GameUI.Instance.ShowMessage("O Diretor está furioso!", 2.5f);
             if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(10f, 1f);
-            yield return new WaitForSeconds(1.5f);
-            life.RefitColliderToSprite();
+            yield return Telegraph(1.5f, true);
         }
         else
         {
@@ -2061,6 +2240,8 @@ public class BossController : MonoBehaviour
     public void OnBossDied()
     {
         StopAllCoroutines();
+        CutIn.Hide();
+        if (scaleFire != null) scaleFire.StopEmitting();
         if (sr != null) sr.color = baseColor;
         foreach (GameObject m in minions)
             if (m != null) Destroy(m);

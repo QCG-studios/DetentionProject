@@ -29,6 +29,7 @@ public class BossLife : EnemyLife
     private BossController controller;
 
     public bool IsDead => dead;
+    public float Health => currentHealth;
     public float HealthFraction => maxHealth > 0 ? currentHealth / maxHealth : 0f;
 
     protected override void Awake()
@@ -126,6 +127,12 @@ public class BossLife : EnemyLife
         if (dead) return;
         // Antes da luta começar (player longe) ou durante a troca de fase, o chefe não toma dano.
         if (controller != null && (!controller.FightStarted || controller.IsInvulnerable)) return;
+        // Diretor com as escamas em brasa: o golpe ricocheteia
+        if (controller != null && controller.IsShielded)
+        {
+            controller.OnShieldHit();
+            return;
+        }
         // Golem cansado/preso (núcleo exposto) toma dano extra: é a hora de bater nele.
         if (controller != null) amount = Mathf.Max(1, Mathf.RoundToInt(amount * controller.DamageMultiplier));
         base.TakeDamage(amount, Vector2.zero); // chefes não sofrem knockback

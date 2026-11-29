@@ -44,11 +44,33 @@ public class PixelFireTrail : MonoBehaviour
     private readonly List<Vector2> uvs = new List<Vector2>();
     private readonly List<int> triangles = new List<int>();
     private static Texture2D white;
+    private bool manual; // emitido por fora (Spray/Burst) até StopEmitting
 
     public int Count => pixels.Count;
 
     /// <summary>Cria o rastro usando o material e a camada de uma partícula existente.</summary>
     public static PixelFireTrail Create(string name, ParticleSystemRenderer like, Transform source, SpriteRenderer behind = null)
+    {
+        PixelFireTrail trail = Build(name, like.sharedMaterial, like.sortingLayerID, like.sortingOrder, source);
+        if (behind != null) // o rastro fica atrás da bola
+        {
+            MeshRenderer r = trail.GetComponent<MeshRenderer>();
+            r.sortingLayerID = behind.sortingLayerID;
+            r.sortingOrder = behind.sortingOrder - 1;
+        }
+        return trail;
+    }
+
+    /// <summary>Fogo emitido à mão (Spray/Burst); some depois de StopEmitting, quando o último pixel apagar.</summary>
+    public static PixelFireTrail Create(string name, Material material, int sortingLayerID, int sortingOrder, UnityEngine.SceneManagement.Scene scene)
+    {
+        PixelFireTrail trail = Build(name, material, sortingLayerID, sortingOrder, null);
+        UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(trail.gameObject, scene);
+        trail.manual = true;
+        return trail;
+    }
+
+    private static PixelFireTrail Build(string name, Material material, int sortingLayerID, int sortingOrder, Transform source)
     {
         GameObject go = new GameObject(name);
         if (source != null) UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(go, source.gameObject.scene);
@@ -61,14 +83,9 @@ public class PixelFireTrail : MonoBehaviour
         go.AddComponent<MeshFilter>().sharedMesh = trail.mesh;
 
         MeshRenderer r = go.AddComponent<MeshRenderer>();
-        r.sharedMaterial = like.sharedMaterial;
-        r.sortingLayerID = like.sortingLayerID;
-        r.sortingOrder = like.sortingOrder;
-        if (behind != null) // o rastro fica atrás da bola
-        {
-            r.sortingLayerID = behind.sortingLayerID;
-            r.sortingOrder = behind.sortingOrder - 1;
-        }
+        r.sharedMaterial = material;
+        r.sortingLayerID = sortingLayerID;
+        r.sortingOrder = sortingOrder;
         // Quadrado liso: a cor vem do vértice
         if (white == null)
         {
@@ -84,7 +101,17 @@ public class PixelFireTrail : MonoBehaviour
     }
 
     /// <summary>Para de emitir; os pixels que já existem terminam de queimar.</summary>
-    public void StopEmitting() => source = null;
+    public void StopEmitting()
+    {
+        source = null;
+        manual = false;
+    }
+
+    /// <summary>Emite um pixel com velocidade própria.</summary>
+    public void Spray(Vector2 position, Vector2 velocity, float life, float size, float swirl)
+    {
+        pixels.Add(new Pixel { position = position, velocity = velocity, life = life, size = size, swirl = swirl });
+    }
 
     /// <summary>Estouro de pixels (impacto).</summary>
     public void Burst(Vector2 position, int count, float speed)
@@ -144,7 +171,7 @@ public class PixelFireTrail : MonoBehaviour
             pixels[i] = p;
         }
 
-        if (source == null && pixels.Count == 0) { Destroy(gameObject); return; }
+        if (source == null && !manual && pixels.Count == 0) { Destroy(gameObject); return; }
         Rebuild();
     }
 

@@ -2,7 +2,7 @@ using UnityEngine;
 
 /// <summary>
 /// Inimigos comuns (e os tiros deles) ficam congelados enquanto o player conversa com um NPC, vê a
-/// cutscene de um item, um tutorial, ou descansa na cafeteira: nessas horas ele não pode se defender.
+/// cutscene de um item, um tutorial, descansa na cafeteira ou durante o cut-in: nessas horas ele não pode se defender.
 /// </summary>
 public static class EnemyFreeze
 {
@@ -15,7 +15,7 @@ public static class EnemyFreeze
         {
             if (frame == Time.frameCount) return active;
             frame = Time.frameCount;
-            active = GameUI.IsTalkingOrCutscene || NPCDialogue.AnyInConversation || Cafeteria.IsResting;
+            active = GameUI.IsTalkingOrCutscene || NPCDialogue.AnyInConversation || Cafeteria.IsResting || CutIn.IsPlaying;
             return active;
         }
     }

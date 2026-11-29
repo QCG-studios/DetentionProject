@@ -129,8 +129,8 @@ public class GameUI : MonoBehaviour
     public bool IsWalletOpen => walletRoot != null && walletRoot.activeSelf;
     /// <summary>Algo modal aberto (o menu de pausa não deve abrir por cima).</summary>
     /// <summary>Conversa, tutorial ou cutscene de item (sem contar a Carteira).</summary>
-    public static bool IsTalkingOrCutscene => (instance != null && (instance.IsDialogueOpen || instance.IsTutorialOpen)) || ItemCutscene.IsPlaying;
-    public static bool IsAnyModalOpen => instance != null && (instance.IsWalletOpen || instance.IsDialogueOpen || instance.IsTutorialOpen || ItemCutscene.IsPlaying);
+    public static bool IsTalkingOrCutscene => (instance != null && (instance.IsDialogueOpen || instance.IsTutorialOpen)) || ItemCutscene.IsPlaying || DirectorIntro.IsPlaying;
+    public static bool IsAnyModalOpen => instance != null && (instance.IsWalletOpen || instance.IsDialogueOpen || instance.IsTutorialOpen || ItemCutscene.IsPlaying || DirectorIntro.IsPlaying);
 
     // =====================================================================
     // Construção
@@ -717,7 +717,7 @@ public class GameUI : MonoBehaviour
     public void SetLetterbox(bool on)
     {
         if (letterboxRoutine != null) StopCoroutine(letterboxRoutine);
-        letterboxTarget = on ? 130f : 0f;
+        letterboxTarget = on ? 160f : 0f;
         letterboxRoutine = StartCoroutine(LetterboxRoutine(letterboxTarget));
     }
 

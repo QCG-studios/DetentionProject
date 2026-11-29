@@ -188,6 +188,9 @@ public class AutoTest : MonoBehaviour
         if (name == "cafeteiras") yield return ScenarioCafeterias();
         if (name == "pausa") yield return ScenarioPause();
         if (name == "portas") yield return ScenarioDoors();
+        DirectorIntro.Skip = name != "dragao";
+        if (name == "dragao") yield return ScenarioDragon();
+        if (name == "brecha") yield return ScenarioOpening();
         if (name == "ia") yield return ScenarioAI();
         if (name == "orbe") yield return ScenarioOrb();
         if (name == "diretor") yield return ScenarioDirector();
@@ -1060,6 +1063,121 @@ public class AutoTest : MonoBehaviour
             Log($"BOLA DE FOGO (depois de golpe={hitFirst}): vida {hp0} morreu={(s == null || sl.IsDefeated)} em {t:0.00} s");
             yield return Wait(13f);
             if (s != null) Destroy(s);
+        }
+    }
+
+    // Chegada ao Diretor: corredor, zoom, fala, transformacao; depois a versao curta
+    private IEnumerator ScenarioDragon()
+    {
+        ProgressData d = GameProgress.Data;
+        d.aliceStep = AliceStep.Done; d.golemDefeated = d.queenBeeDefeated = true; d.directorIntroSeen = false;
+        GameProgress.Save();
+        SaveManager.SavePlayerData(new PlayerData(null, true));
+        for (int round = 0; round < 2; round++)
+        {
+            yield return LoadScene(Loader.Scene.DirectorBattle, 1);
+            string r = round == 0 ? "a_" : "b_";
+            GameObject boss = FindByName("Director");
+            SpriteRenderer bsr = boss.GetComponent<SpriteRenderer>();
+            PlayerInputReader pin = Player.GetComponent<PlayerLife>().input;
+            Cinemachine.CinemachineVirtualCamera cam = FindObjectOfType<Cinemachine.CinemachineVirtualCamera>();
+            Log($"VOLTA {round}: tocando={DirectorIntro.IsPlaying} visto={d.directorIntroSeen} controles={pin.IsPlayerActionEnabled} sprite={bsr.sprite.name}");
+            if (round == 1) Teleport(new Vector3(-6.5f, 8.2f, 0));
+            if (round == 1) { InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(Key.W)); yield return Wait(0.5f); InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState()); }
+            float t0 = Time.realtimeSinceStartup, next = 0f; bool bar = false; int n = 0; float worst = 0f; int dialogs = 0;
+            if (round == 1) for (float w = 0; w < 3f && !DirectorIntro.IsPlaying; w += Time.unscaledDeltaTime) yield return null;
+            while (Time.realtimeSinceStartup - t0 < (round == 0 ? 40f : 12f))
+            {
+                float t = Time.realtimeSinceStartup - t0;
+                worst = Mathf.Max(worst, Time.unscaledDeltaTime);
+                bool moving = DirectorIntro.IsPlaying;
+                if (t >= next)
+                {
+                    next = t + (round == 0 && !BossController.FightRunning ? 1.6f : 0.3f);
+                    Log($"   {t:0.0}s player=({Player.transform.position.x:0.0},{Player.transform.position.y:0.0}) zoom={cam.m_Lens.OrthographicSize:0.0} tocando={moving} luta={BossController.FightRunning} sprite={bsr.sprite.name} controles={pin.IsPlayerActionEnabled} pior quadro={worst * 1000:0} ms");
+                    worst = 0f;
+                    yield return Shot(r + (n++).ToString("00"));
+                }
+                if (GameUI.Instance.IsDialogueOpen && dialogs < 6) { dialogs++; yield return Wait(0.5f); yield return Press(Key.E); }
+                if (!moving && BossController.FightRunning) { bar = true; break; }
+                yield return null;
+            }
+            yield return Wait(0.5f);
+            yield return Shot(r + "luta");
+            Collider2D bc = boss.GetComponent<Collider2D>();
+            Log($"   FIM volta {round}: {Time.realtimeSinceStartup - t0:0.0}s lutou={bar} sprite={bsr.sprite.name} caixa={bc.bounds.size} controles={pin.IsPlayerActionEnabled} zoom={cam.m_Lens.OrthographicSize:0.0} segue={cam.Follow.name} visto={d.directorIntroSeen} dialogos={dialogs}");
+            yield return Wait(3f);
+            Log($"   fogo sobrando={FindObjectsOfType<PixelFireTrail>().Length} tiros={FindObjectsOfType<EnemyBullet>().Length}");
+            if (round == 1)
+            {
+                typeof(EnemyLife).GetField("currentHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(boss.GetComponent<BossLife>(), 20f);
+                for (int i = 0; i < 10; i++) { Player.GetComponent<PlayerLife>().Heal(10); yield return Wait(0.5f); if (i == 8) yield return Shot("furioso"); }
+                Log($"   furioso: sprite={bsr.sprite.name}");
+            }
+        }
+    }
+
+    // Diretor protegido: bater fora da brecha nao tira vida; luta inteira batendo so nas brechas
+    private IEnumerator ScenarioOpening()
+    {
+        ProgressData d = GameProgress.Data;
+        d.aliceStep = AliceStep.Done; d.golemDefeated = d.queenBeeDefeated = true;
+        foreach (string hero in new[] { "Andre", "Sofia" })
+        {
+            d.directorDefeated = false;
+            GameProgress.Save();
+            SaveManager.SavePlayerData(new PlayerData(hero, true));
+            yield return LoadScene(Loader.Scene.DirectorBattle, 1);
+            GameObject boss = FindByName("Director");
+            BossLife bl = boss.GetComponent<BossLife>();
+            BossController bc = boss.GetComponent<BossController>();
+            PlayerLife pl = Player.GetComponent<PlayerLife>();
+            Teleport(boss.transform.position + new Vector3(0, -5f, 0));
+            yield return Wait(1.8f);
+            Log($"LUTA com {hero}: ajuda={PartnerAssist.PartnerName} protegido={bc.IsShielded}");
+            float hp0 = bl.Health; int sh0 = BossController.ShieldHits;
+            Vector3 below = new Vector3(boss.transform.position.x, boss.transform.position.y - 1.6f, 0);
+            for (int i = 0; i < 6; i++)
+            {
+                pl.Heal(10);
+                Teleport(new Vector3(boss.transform.position.x, boss.transform.position.y - 1.4f, 0));
+                yield return MouseAt(boss.transform.position + Vector3.up, false); yield return MouseAt(boss.transform.position + Vector3.up, true);
+                yield return Wait(0.12f);
+                if (i == 1) yield return Shot(hero + "_ricochete");
+                yield return Wait(0.3f);
+                if (i < 2) Log($"   golpe na escama: distancia do player ao chefe={Vector2.Distance(Player.transform.position, boss.transform.position):0.0}");
+            }
+            Log($"   golpes fora da brecha: vida {hp0}->{bl.Health} ricochetes={BossController.ShieldHits - sh0}");
+            float start = Time.time; int swings = 0, n = 0; float openAt = 0f; bool wasOpen = false, cut = false; float hpOpen = 0f;
+            float nextSwing = 0f; int limit = hero == "Andre" ? 200 : 30;
+            while (!bl.IsDead && Time.time - start < limit)
+            {
+                pl.Heal(10);
+                bool open = !bc.IsShielded && !bc.IsInvulnerable;
+                if (CutIn.IsPlaying && !cut)
+                {
+                    cut = true;
+                    if (n == 0) { yield return Wait(0.05f); for (int i = 0; i < 5; i++) { yield return Shot($"{hero}_cutin_{i}"); yield return Wait(0.2f); } for (int i = 0; i < 12; i++) { yield return Shot($"{hero}_golpe_{i:00}"); yield return Wait(0.05f); } }
+                }
+                if (!CutIn.IsPlaying) cut = false;
+                if (open && !wasOpen) { openAt = Time.time; hpOpen = bl.Health; nextSwing = Time.time + 0.7f; n++; }
+                if (!open && wasOpen) Log($"   brecha {n} durou {Time.time - openAt:0.0}s aos {Time.time - start:0}s: vida {hpOpen}->{bl.Health}");
+                wasOpen = open;
+                if (open)
+                {
+                    if (Time.time >= nextSwing)
+                    {
+                        nextSwing = Time.time + 0.36f; // um pouco mais lento que o maximo
+                        Teleport(new Vector3(boss.transform.position.x, boss.transform.position.y - 1.2f, 0));
+                        yield return MouseAt(boss.transform.position + Vector3.up, false); yield return MouseAt(boss.transform.position + Vector3.up, true);
+                        if (++swings == 3) { yield return Wait(0.1f); yield return Shot(hero + "_atordoado"); }
+                    }
+                }
+                else if (!CutIn.IsPlaying && Vector2.Distance(Player.transform.position, boss.transform.position) < 4f) Teleport(boss.transform.position + new Vector3(0, -5f, 0));
+                yield return null;
+            }
+            Log($"   FIM {hero}: morto={bl.IsDead} em {Time.time - start:0} s, brechas={n}, vida={bl.Health}, ajudas sobrando={FindObjectsOfType<PartnerAssist>().Length}");
+            if (hero == "Andre") { yield return Wait(0.6f); yield return Shot("morte"); foreach (MonoBehaviour mb in new MonoBehaviour[] { GameUI.Instance }) mb.StopAllCoroutines(); }
         }
     }
 

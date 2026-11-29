@@ -167,6 +167,8 @@ public static class SceneRules
             case nameof(Loader.Scene.DirectorBattle):
                 ArenaGate.Place(scene, new Vector3(-6.5f, 7f, 0f), 5f);
                 SetupBoss(scene, "Director", BossId.Director, 70, true, 13f, 6f, 4);
+                GameObject director = FindInScene(scene, "Director");
+                if (director != null) DirectorIntro.Place(scene, director.GetComponent<BossController>(), 7f);
                 break;
         }
     }

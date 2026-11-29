@@ -52,6 +52,10 @@ public class ProgressionAssets : ScriptableObject
     public AudioClip slamSound;      // golpe pesado do Golem no chão
     public AudioClip fireballSound;  // bola de fogo do player
     public AudioClip orbSound;       // explosão do orbe azul
+    public AudioClip transformChargeSound; // Diretor virando dragão: carga
+    public AudioClip transformBurstSound;  // Diretor virando dragão: explosão e rugido
+    public AudioClip cutInSound;           // faixa do personagem que vem ajudar
+    public AudioClip slashSound;           // espadada dele
 
     [Header("Sons")]
     public AudioClip itemGetSound;

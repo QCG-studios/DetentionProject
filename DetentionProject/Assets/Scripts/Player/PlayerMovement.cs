@@ -30,6 +30,36 @@ public class PlayerMovement : MonoBehaviour
     private Vector2 lungeVelocity;
     private float lungeTimeLeft;
 
+    // Empurrão que não machuca (escamas do Diretor)
+    private Vector2 pushVelocity;
+    private float pushTimeLeft;
+
+    /// <summary>Empurra o player por "distance" em "duration" segundos.</summary>
+    public void Push(Vector2 direction, float distance, float duration)
+    {
+        pushVelocity = direction.normalized * (distance / duration);
+        pushTimeLeft = duration;
+    }
+
+    // Cutscene: o player anda sozinho
+    private bool scriptedWalk;
+    private Vector2 scriptedVelocity;
+
+    /// <summary>Cutscene: anda sozinho nesta velocidade até StopScriptedWalk.</summary>
+    public void StartScriptedWalk(Vector2 velocity)
+    {
+        scriptedWalk = true;
+        scriptedVelocity = velocity;
+    }
+
+    public void StopScriptedWalk(Vector2 facing)
+    {
+        scriptedWalk = false;
+        _playerAnimator.SetFloat(_horizontal, 0f);
+        _playerAnimator.SetFloat(_vertical, 0f);
+        FaceDirection(facing);
+    }
+
     /// <summary>Avanço curto do golpe: percorre "distance" na direção em "duration" segundos.</summary>
     public void StartLunge(Vector2 direction, float distance, float duration)
     {
@@ -155,6 +185,25 @@ public class PlayerMovement : MonoBehaviour
     {
         // Morto (corpo estático): não tenta mover
         if (_playerRigidBody.bodyType != RigidbodyType2D.Dynamic) return;
+
+        if (pushTimeLeft > 0f)
+        {
+            float step = Mathf.Min(pushTimeLeft, Time.fixedDeltaTime);
+            _playerRigidBody.MovePosition(_playerRigidBody.position + pushVelocity * step);
+            pushTimeLeft -= step;
+            return;
+        }
+
+        if (scriptedWalk)
+        {
+            _playerRigidBody.MovePosition(_playerRigidBody.position + scriptedVelocity * Time.fixedDeltaTime);
+            FaceDirection(scriptedVelocity);
+            Vector2 look = scriptedVelocity.normalized;
+            bool sideways = Mathf.Abs(look.x) > Mathf.Abs(look.y);
+            _playerAnimator.SetFloat(_horizontal, sideways ? Mathf.Sign(look.x) : 0f);
+            _playerAnimator.SetFloat(_vertical, sideways ? 0f : Mathf.Sign(look.y));
+            return;
+        }
 
         if (lockedByAttack)
         {

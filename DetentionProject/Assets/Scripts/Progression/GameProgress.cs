@@ -43,6 +43,7 @@ public class ProgressData
     public bool queenBeeDefeated;
     public bool golemDefeated;
     public bool directorDefeated;
+    public bool directorIntroSeen;  // a cena completa da chegada ao Diretor só toca na primeira vez
 
     // Itens (TCC 3.2.4)
     public bool hasHoneyCrown;   // Coroa de Favos: cura ao derrotar inimigos
