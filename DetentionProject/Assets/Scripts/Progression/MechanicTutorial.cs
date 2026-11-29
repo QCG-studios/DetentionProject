@@ -68,7 +68,7 @@ public static class MechanicTutorial
                 break;
             case Mechanic.Orbs:
                 key = a != null ? a.keyOrb : null; gamepad = "LB"; title = "Orbe azul";
-                text = "Solta uma explosão em volta de você que afasta os inimigos (não causa dano).\nOs orbes do HUD só recarregam ao descansar numa cafeteira.";
+                text = "Solta uma explosão em volta de você que afasta os inimigos e apaga os tiros deles (não causa dano).\nOs orbes do HUD só recarregam ao descansar numa cafeteira.";
                 break;
             case Mechanic.PushRocks:
                 key = a != null ? a.keyInteract : null; gamepad = "X"; title = "Empurrar pedras";

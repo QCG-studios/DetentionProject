@@ -32,6 +32,10 @@ public class EnemyLife : MonoBehaviour, IDamageable
     private bool ignoreCooldown;
     private float lastHitTime = -100f;
     private bool hitByFireball;
+    private int lastFireBall;
+
+    /// <summary>Dano da bola de fogo: mata um slime (5 de vida) de uma vez.</summary>
+    public const int FireBallDamage = 5;
 
     /// <summary>Sem vida (morrendo).</summary>
     public bool IsDefeated => currentHealth <= 0;
@@ -91,10 +95,16 @@ public class EnemyLife : MonoBehaviour, IDamageable
         if (collision.CompareTag("FireBall"))
         {
             Vector2 knockbackDirection = (transform.position - collision.transform.position).normalized;
-            hitByFireball = true;
             FireBall fireball = collision.GetComponentInParent<FireBall>();
+            // Cada bola acerta uma vez (mesmo com vários colisores), e não depende da invencibilidade do último golpe
+            int ball = fireball != null ? fireball.GetInstanceID() : 0;
+            if (ball != 0 && ball == lastFireBall) return;
+            lastFireBall = ball;
             if (fireball != null && currentHealth > 0) fireball.Impact((Vector3)collision.ClosestPoint(transform.position));
-            TakeDamage(2, knockbackDirection * 2);
+            hitByFireball = true;
+            ignoreCooldown = ball != 0;
+            TakeDamage(FireBallDamage, knockbackDirection * 2);
+            ignoreCooldown = false;
             hitByFireball = false;
         }
     }

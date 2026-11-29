@@ -189,6 +189,7 @@ public class AutoTest : MonoBehaviour
         if (name == "pausa") yield return ScenarioPause();
         if (name == "portas") yield return ScenarioDoors();
         if (name == "ia") yield return ScenarioAI();
+        if (name == "orbe") yield return ScenarioOrb();
         if (name == "diretor") yield return ScenarioDirector();
         if (name == "missoes") yield return ScenarioQuests();
         if (name == "mapas") yield return ScenarioMaps();
@@ -989,6 +990,76 @@ public class AutoTest : MonoBehaviour
         for (float t = 0; t < 40f; t += Time.unscaledDeltaTime) { pl.Heal(10); if (Vector2.Distance(Player.transform.position, spot) > 0.5f) Teleport(spot); yield return null; }
         Log("livre 40 s: " + string.Join("/", BossController.DirectorPatternCounts) + $" raios={BossController.BlastsFired - bf} acertos={BossController.BlastsHit - bh} (player parado)");
         typeof(EnemyLife).GetField("currentHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(bl, 1f);
+    }
+
+    // Orbe apaga tiros em volta; bola de fogo mata um slime
+    private IEnumerator ScenarioOrb()
+    {
+        ProgressData d = GameProgress.Data;
+        d.aliceStep = AliceStep.Done; d.golemDefeated = d.queenBeeDefeated = true; d.orbsOwned = d.orbCharges = 5; d.hasAmulet = true;
+        GameProgress.Save();
+        SaveManager.SavePlayerData(new PlayerData(null, true));
+        yield return LoadScene(Loader.Scene.DirectorBattle, 1);
+        GameObject boss = FindByName("Director");
+        BossController.ForcedPattern = 6;
+        PlayerLife pl = Player.GetComponent<PlayerLife>();
+        Teleport(boss.transform.position + new Vector3(0, -5f, 0));
+        Vector3 spot = Player.transform.position;
+        yield return Wait(2f);
+        typeof(EnemyLife).GetField("currentHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(boss.GetComponent<BossLife>(), 20f);
+        int used = 0; float end = Time.realtimeSinceStartup + 30f;
+        while (used < 4 && Time.realtimeSinceStartup < end)
+        {
+            pl.Heal(10);
+            Teleport(spot);
+            int near = 0, far = 0;
+            foreach (EnemyBullet b in FindObjectsOfType<EnemyBullet>()) if (Vector2.Distance(b.transform.position, spot) < 3.2f) near++; else far++;
+            if (near >= 4)
+            {
+                int before = PlayerOrbs.BulletsErased, ch = d.orbCharges;
+                yield return Press(Key.Q);
+                yield return Wait(0.05f);
+                yield return Shot("orbe_apaga_" + used);
+                yield return Wait(0.3f);
+                int left = 0; foreach (EnemyBullet b in FindObjectsOfType<EnemyBullet>()) if (Vector2.Distance(b.transform.position, spot) < 2.5f) left++;
+                Log($"ORBE {used}: perto={near} longe={far} apagados={PlayerOrbs.BulletsErased - before} sobraram perto={left} cargas {ch}->{d.orbCharges}");
+                used++;
+                yield return Wait(0.8f);
+            }
+            yield return null;
+        }
+        BossController.ForcedPattern = -1;
+
+        yield return LoadScene(Loader.Scene.EastCampus, 1);
+        foreach (EnemyMovement e in FindObjectsOfType<EnemyMovement>()) Destroy(e.gameObject);
+        yield return Wait(0.3f);
+        GameObject laura = null;
+        foreach (QuestGiver g in FindObjectsOfType<QuestGiver>()) if (g.npc == QuestNpc.Laura) laura = g.gameObject;
+        Vector3 at = laura.transform.position + new Vector3(0, -4f, 0);
+        foreach (bool hitFirst in new[] { false, true })
+        {
+            Teleport(at);
+            GameObject s = Instantiate(ProgressionAssets.Instance.slimePrefab, at + new Vector3(3.5f, 0, 0), Quaternion.identity);
+            SceneManager.MoveGameObjectToScene(s, SceneManager.GetActiveScene());
+            EnemyLife sl = s.GetComponent<EnemyLife>();
+            s.GetComponent<EnemyMovement>().enabled = false;
+            yield return Wait(0.6f);
+            if (hitFirst)
+            {
+                // logo depois de um golpe (invencivel por um instante), com a vida cheia
+                sl.TakeDamage(1, Vector2.zero);
+                typeof(EnemyLife).GetField("currentHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(sl, 5f);
+            }
+            float hp0 = (float)typeof(EnemyLife).GetField("currentHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(sl);
+            yield return MouseAt(s.transform.position, false);
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(Key.X));
+            yield return null; yield return null;
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
+            float t = 0; while (t < 2.5f && s != null && !sl.IsDefeated) { t += Time.deltaTime; yield return null; }
+            Log($"BOLA DE FOGO (depois de golpe={hitFirst}): vida {hp0} morreu={(s == null || sl.IsDefeated)} em {t:0.00} s");
+            yield return Wait(13f);
+            if (s != null) Destroy(s);
+        }
     }
 
     private IEnumerator ScenarioAI()

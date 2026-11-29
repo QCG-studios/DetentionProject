@@ -9,7 +9,7 @@ using UnityEngine.Rendering.Universal;
 /// Orbes azuis (TCC 3.4.7: "pequenas esferas azuis que indicam a disponibilidade das esferas,
 /// que geram pequenas explosões afastando os inimigos").
 /// Até 5 orbes: 3 da missão da Gabriela, 1 da Laura e 1 do Otton (Caverna). Q / LB solta uma explosão em volta do player que
-/// empurra os inimigos (sem dano). As cargas só voltam ao descansar numa cafeteira.
+/// empurra os inimigos (sem dano) e apaga os tiros deles. As cargas só voltam ao descansar numa cafeteira.
 /// Adicionado ao player pelo ProgressionManager.
 /// </summary>
 public class PlayerOrbs : MonoBehaviour
@@ -70,6 +70,7 @@ public class PlayerOrbs : MonoBehaviour
     {
         Vector2 center = transform.position;
         StartCoroutine(BlastEffect(center));
+        StartCoroutine(EraseBullets(center));
         if (ProgressionAssets.Instance != null) GameSfx.Play(ProgressionAssets.Instance.orbSound, 0.8f);
         if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(3f, 0.25f);
 
@@ -83,6 +84,25 @@ public class PlayerOrbs : MonoBehaviour
             Vector2 dir = (Vector2)enemy.transform.position - center;
             if (dir.sqrMagnitude < 0.0001f) dir = Random.insideUnitCircle;
             enemy.StartCoroutine(Push(enemy, dir.normalized));
+        }
+    }
+
+    /// <summary>Teste automático: tiros apagados pelos orbes.</summary>
+    public static int BulletsErased;
+
+    /// <summary>Apaga os tiros dos inimigos na área, e os que entrarem nela enquanto a onda dura.</summary>
+    private IEnumerator EraseBullets(Vector2 center)
+    {
+        for (float t = 0f; t < 0.35f; t += Time.deltaTime)
+        {
+            foreach (EnemyBullet bullet in FindObjectsOfType<EnemyBullet>())
+            {
+                if (Vector2.Distance(bullet.transform.position, center) > radius) continue;
+                BossFx.Shockwave(bullet.transform.position, 0.45f, new Color(0.55f, 0.8f, 1f, 0.9f), 0.22f);
+                BulletsErased++;
+                Destroy(bullet.gameObject);
+            }
+            yield return null;
         }
     }
 
@@ -220,7 +240,7 @@ public class PlayerOrbs : MonoBehaviour
             sprite = OrbSprite,
             name = $"Orbe Azul ({d.orbsOwned}/{GameProgress.OrbsMax})",
             description = "Uma esfera de energia instável. Os alunos do 1º ano estudam elas nas aulas de física.",
-            effect = $"Aperte {GamepadSupport.Prompt("Q", "LB")} para soltar uma explosão que afasta os inimigos. Recarrega na cafeteira.",
+            effect = $"Aperte {GamepadSupport.Prompt("Q", "LB")} para soltar uma explosão que afasta os inimigos e apaga os tiros deles. Recarrega na cafeteira.",
             mechanic = first ? Mechanic.Orbs : (Mechanic?)null,
         }, source);
     }
