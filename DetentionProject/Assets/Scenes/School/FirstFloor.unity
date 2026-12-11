@@ -37165,7 +37165,7 @@ MonoBehaviour:
       - ff3d21aa-ec51-4389-9c21-905f0318f573
       m_values: 00000000
     ActorData:
-    - Name: Michel Angelino
+    - Name: "Miguel \xC2ngelo"
       CustomData: {fileID: 0}
       Property:
         Guid: ff3d21aa-ec51-4389-9c21-905f0318f573

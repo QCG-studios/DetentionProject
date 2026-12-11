@@ -82,7 +82,11 @@ public class PauseMenu : MonoBehaviour
     public void TogglePauseMenu()
     {
         // Carteira, aviso de item novo ou diálogo abertos: não abre a pausa por cima
-        if (GameUI.IsAnyModalOpen) return;
+        if (GameUI.IsAnyModalOpen || Loader.IsLoading) return;
+        // Morto: a pausa religava os controles no meio da morte
+        GameObject p = GameObject.FindGameObjectWithTag("Player");
+        PlayerLife life = p != null ? p.GetComponent<PlayerLife>() : null;
+        if (life != null && life.IsDead) return;
 
         if (optionsPanel.activeSelf)
         {

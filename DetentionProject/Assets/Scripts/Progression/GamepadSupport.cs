@@ -271,6 +271,7 @@ public class GamepadSupport : MonoBehaviour
     public static string East => PlayStation ? "Círculo" : "B";
     public static string West => PlayStation ? "Quadrado" : "X";
     public static string North => PlayStation ? "Triângulo" : "Y";
+    public static string LeftShoulder => PlayStation ? "L1" : "LB";
     public static string RightShoulder => PlayStation ? "R1" : "RB";
     public static string RightTrigger => PlayStation ? "R2" : "RT";
     public const string LeftStick = "L3";

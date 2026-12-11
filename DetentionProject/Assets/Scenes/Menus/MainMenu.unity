@@ -569,7 +569,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 'Options
+  m_text: 'Opções
 
 '
   m_isRightToLeft: 0
@@ -1837,7 +1837,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 'Ambiance Volume:'
+  m_text: 'Volume do ambiente:'
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
   m_sharedMaterial: {fileID: -2961052239318987651, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
@@ -1971,7 +1971,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 'Credits
+  m_text: 'Créditos
 
 '
   m_isRightToLeft: 0
@@ -2107,7 +2107,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 'New Game
+  m_text: 'Novo jogo
 
 '
   m_isRightToLeft: 0
@@ -2697,7 +2697,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Continue
+  m_text: Continuar
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
   m_sharedMaterial: {fileID: -2961052239318987651, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
@@ -2831,7 +2831,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 'Sound Volume:'
+  m_text: 'Volume dos efeitos:'
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
   m_sharedMaterial: {fileID: -2961052239318987651, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
@@ -2965,7 +2965,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 'Music Volume:'
+  m_text: 'Volume geral:'
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
   m_sharedMaterial: {fileID: -2961052239318987651, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
@@ -3809,7 +3809,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 'Music Volume:'
+  m_text: 'Volume da música:'
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
   m_sharedMaterial: {fileID: -2961052239318987651, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
@@ -4094,7 +4094,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Back
+  m_text: Voltar
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
   m_sharedMaterial: {fileID: -2961052239318987651, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
@@ -4410,7 +4410,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Exit
+  m_text: Sair
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
   m_sharedMaterial: {fileID: -2961052239318987651, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
@@ -5091,7 +5091,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Settings
+  m_text: "Configura\xE7\xF5es"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
   m_sharedMaterial: {fileID: -2961052239318987651, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
@@ -5807,7 +5807,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Back
+  m_text: Voltar
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}
   m_sharedMaterial: {fileID: -2961052239318987651, guid: 67dfbd6cef23c6c4ebda33afc829bef8, type: 2}

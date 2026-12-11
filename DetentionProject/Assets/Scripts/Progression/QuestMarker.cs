@@ -14,6 +14,9 @@ public class QuestMarker : MonoBehaviour
     private SpriteRenderer marker;
     private SpriteRenderer npcSprite;
     private float phase;
+    private float baseScale = 1f;
+
+    private enum State { None, New, Active, Ready }
 
     public static QuestMarker Attach(GameObject npcRoot, QuestNpc npc)
     {
@@ -39,15 +42,22 @@ public class QuestMarker : MonoBehaviour
             marker.sortingOrder = npcSprite.sortingOrder + 50;
         }
         // Ícone com ~0,75 unidade de largura (quase um tile), qualquer que seja o PPU do sprite
-        if (icon != null) go.transform.localScale = Vector3.one * (0.75f / Mathf.Max(0.01f, icon.bounds.size.x));
+        if (icon != null) baseScale = 0.75f / Mathf.Max(0.01f, icon.bounds.size.x);
+        go.transform.localScale = Vector3.one * baseScale;
     }
 
     private void LateUpdate()
     {
         if (marker == null) return;
-        bool show = HasPending();
+        State s = CurrentState();
+        bool show = s != State.None;
         if (marker.enabled != show) marker.enabled = show;
         if (!show) return;
+
+        // Nova: losango normal. Em andamento: apagado e menor. Pronta: maior, brilhante e pulsando.
+        float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
+        marker.color = s == State.Active ? new Color(0.65f, 0.65f, 0.7f, 0.55f) : s == State.Ready ? Color.Lerp(Color.white, new Color(1f, 0.95f, 0.55f), pulse) : Color.white;
+        marker.transform.localScale = Vector3.one * baseScale * (s == State.Active ? 0.7f : s == State.Ready ? 1.2f + 0.15f * pulse : 1f);
 
         float top = npcSprite != null ? VisibleTop(npcSprite) - transform.position.y : height;
         float bob = Mathf.Sin(Time.time * 3f + phase) * 0.08f;
@@ -72,20 +82,36 @@ public class QuestMarker : MonoBehaviour
         return r.transform.position.y + local * r.transform.lossyScale.y;
     }
 
-    /// <summary>O NPC tem algo a fazer com o player agora?</summary>
-    private bool HasPending()
+    private static State FromQuest(int quest) =>
+        quest == QuestState.NotStarted ? State.New : quest == QuestState.Active ? State.Active : quest == QuestState.ReadyToTurnIn ? State.Ready : State.None;
+
+    /// <summary>O que o NPC tem para o player agora.</summary>
+    private State CurrentState()
     {
         ProgressData d = GameProgress.Data;
         switch (npc)
         {
-            case QuestNpc.Alice: return d.aliceStep != AliceStep.Done;
-            case QuestNpc.Laura: return d.aliceStep == AliceStep.Done && (d.lauraQuest != QuestState.Done || (!d.lauraGaveOrb && d.orbsOwned < GameProgress.OrbsMax));
-            case QuestNpc.Ronalda: return d.ronaldaQuest != QuestState.Done;
-            case QuestNpc.Bruno: return !d.hasAmulet;
-            case QuestNpc.Gabriela: return d.aliceStep == AliceStep.Done && (d.gabrielaStep == GabrielaStep.NotStarted || d.gabrielaStep == GabrielaStep.Report);
-            case QuestNpc.Marcelo: return d.gabrielaStep == GabrielaStep.FindMarcelo;
-            case QuestNpc.Otton: return !d.ottoGaveOrbs;
+            case QuestNpc.Alice:
+                if (d.aliceStep == AliceStep.Done) return State.None;
+                if (d.aliceStep == AliceStep.FightSlimes) return State.Active;
+                if (d.aliceStep == AliceStep.Report) return State.Ready;
+                if (d.aliceStep == AliceStep.FindSword) return GameProgress.HasSword ? State.Ready : State.Active;
+                return State.New;
+            case QuestNpc.Laura:
+                if (d.aliceStep != AliceStep.Done) return State.None;
+                if (d.lauraQuest == QuestState.Done) return !d.lauraGaveOrb && d.orbsOwned < GameProgress.OrbsMax ? State.Ready : State.None;
+                return FromQuest(d.lauraQuest);
+            case QuestNpc.Ronalda: return FromQuest(d.ronaldaQuest);
+            case QuestNpc.Bruno: return d.hasAmulet ? State.None : State.New;
+            case QuestNpc.Gabriela:
+                if (d.aliceStep != AliceStep.Done) return State.None;
+                return d.gabrielaStep == GabrielaStep.NotStarted ? State.New : d.gabrielaStep == GabrielaStep.FindMarcelo ? State.Active
+                     : d.gabrielaStep == GabrielaStep.Report ? State.Ready : State.None;
+            case QuestNpc.Marcelo:
+                if (d.gabrielaStep != GabrielaStep.FindMarcelo) return State.None;
+                return d.marceloSlimeKills >= GameProgress.MarceloSlimes ? State.Ready : State.New;
+            case QuestNpc.Otton: return d.ottoGaveOrbs ? State.None : FromQuest(d.ottonQuest);
         }
-        return false;
+        return State.None;
     }
 }

@@ -54,7 +54,7 @@ public static class KeyItems
             effect = "Desbloqueia a bola de fogo.", whereHint = "Alguém no campus oeste achou algo...",
             spriteSheet = "Sprites/Items/Items", rawRect = new Rect(113, 65, 16, 15) } },
         { KeyItem.GolemCore, new Info { name = "Núcleo do Golem", description = "Dizem que ao segurá-lo, o usuário sofre um forte aumento em sua força.",
-            effect = "Permite empurrar pedras e liberar áreas antes inacessíveis.", whereHint = "Algo muito antigo dorme numa caverna.",
+            effect = "Dobra o dano da espada e permite empurrar pedras que fecham caminhos.", whereHint = "Algo muito antigo dorme numa caverna.",
             spriteSheet = "Sprites/Items/Items", rawRect = new Rect(115, 163, 10, 10) } },
         { KeyItem.HoneyCrown, new Info { name = "Coroa de Favos", description = "Coroa uma vez usada por vossa majestade, ainda contém alguns feromônios.",
             effect = "Recupera vida a cada inimigo derrotado.", whereHint = "Um zumbido forte vem de uma floresta...",
@@ -113,7 +113,7 @@ public static class KeyItems
     /// <summary>Dá o item ao player e mostra o aviso de item novo.</summary>
     /// <summary>Itens principais ganham cutscene de obtenção (com tutorial da mecânica, se houver).</summary>
     public static bool HasCutscene(KeyItem item) =>
-        item == KeyItem.Coffee || item == KeyItem.Amulet || item == KeyItem.Pudim ||
+        item == KeyItem.Coffee || item == KeyItem.CandyBag || item == KeyItem.Amulet || item == KeyItem.Pudim ||
         item == KeyItem.GolemCore || item == KeyItem.HoneyCrown || item == KeyItem.DragonSkull;
 
     public static void Grant(KeyItem item, bool showPopup = true) => Grant(item, null, showPopup);

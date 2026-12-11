@@ -41,6 +41,8 @@ public class PlayerUltimate : MonoBehaviour
     private void OnUltimate()
     {
         // A bola de fogo só fica disponível com o Amuleto do Piromante (TCC 3.2.4).
+        PlayerLife life = GetComponentInParent<PlayerLife>();
+        if (PlayerItems.IsDrinking || Loader.IsLoading || (life != null && life.IsDead)) return;
         if (canCast && KeyItems.Has(KeyItem.Amulet))
         {
             StartCoroutine(CastFireball());

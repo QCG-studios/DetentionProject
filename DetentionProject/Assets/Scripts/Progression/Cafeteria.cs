@@ -168,6 +168,17 @@ public class Cafeteria : MonoBehaviour
         return false;
     }
 
+    /// <summary>O ponto é chão de verdade (tile sem parede nem móvel sólido)?</summary>
+    public static bool IsFloorAt(Scene scene, Vector3 point)
+    {
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            Grid grid = root.GetComponentInChildren<Grid>();
+            if (grid != null) return IsFloor(grid.GetComponentsInChildren<Tilemap>(), grid.WorldToCell(point));
+        }
+        return true;
+    }
+
     private static bool IsFloor(Tilemap[] maps, Vector3Int c)
     {
         bool ground = false;
@@ -286,7 +297,7 @@ public class Cafeteria : MonoBehaviour
 
         ProgressionAssets assets = ProgressionAssets.Instance;
         if (assets != null && assets.restSound != null)
-            AudioSource.PlayClipAtPoint(assets.restSound, Camera.main != null ? Camera.main.transform.position : transform.position, 0.8f);
+            GameSfx.Play(assets.restSound, 0.8f, 1f, 1f);
 
         yield return GameUI.Instance.FadeTo(1f, 0.6f);
 

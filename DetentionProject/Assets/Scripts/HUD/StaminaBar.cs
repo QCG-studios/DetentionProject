@@ -20,6 +20,7 @@ public class StaminaBar : MonoBehaviour
     {
         if (data is float stamina)
         {
+            if (sender is PlayerStamina s && s.MaxStamina > 0) SetMaxStamina(s.MaxStamina);
             SetStamina(stamina);    
         }
     }

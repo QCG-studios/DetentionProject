@@ -128,7 +128,7 @@ public class PlayerItems : MonoBehaviour
 
     private void PlayClip(AudioClip clip)
     {
-        if (clip != null) AudioSource.PlayClipAtPoint(clip, Camera.main != null ? Camera.main.transform.position : transform.position, 0.8f);
+        GameSfx.Play(clip, 0.8f, 1f, 1f);
     }
 
     /// <summary>Recarrega o café (descanso na cafeteira ou ao reviver).</summary>

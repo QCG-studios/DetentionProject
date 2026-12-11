@@ -8,7 +8,8 @@ using UnityEngine;
 /// - Hitbox em arco gerado por código, centrado na direção da mira (a polígono antigo
 ///   era muito comprido e deslocado para cima, acertando onde a espada não passava);
 /// - A hitbox fica ativa só na parte do golpe em que a lâmina passa (janela ativa);
-/// - O player continua andando (mais devagar) durante o golpe, em vez de travar os controles;
+/// - O player anda devagar durante o golpe (quando não há avanço até um inimigo);
+/// - Combo: o terceiro golpe seguido tem arco maior, 1 de dano a mais e empurra mais;
 /// - Buffer de ataque: apertar perto do fim do golpe já encadeia o próximo;
 /// - Cada golpe tem um id (SwingId) para cada inimigo tomar no máximo 1 dano por golpe,
 ///   sem a espera de invencibilidade comer golpes seguidos;
@@ -57,6 +58,17 @@ public class Sword : MonoBehaviour
     /// <summary>Incrementado a cada golpe (usado pelo EnemyLife para 1 dano por golpe).</summary>
     public static int SwingId { get; private set; }
 
+    /// <summary>Dano do golpe atual: o Núcleo do Golem dobra a força; o terceiro golpe do combo soma 1.</summary>
+    public static int Damage => BaseDamage + (IsFinisher ? 1 : 0);
+    public static int BaseDamage => GameProgress.Data.hasGolemCore ? 2 : 1;
+    /// <summary>O golpe atual é o terceiro do combo.</summary>
+    public static bool IsFinisher { get; private set; }
+
+    private const float ComboWindow = 0.35f;
+    private int comboStep;
+    private float lastSwingEnd = -10f;
+    private Vector3 trailScale = Vector3.one, hitboxScale = Vector3.one;
+
     private SpriteRenderer playerSpriteRenderer;
     private SpriteRenderer weaponSpriteRenderer;
     private PlayerMovement movement;
@@ -101,7 +113,9 @@ public class Sword : MonoBehaviour
 
     private void OnAttack()
     {
-        if (PlayerItems.IsDrinking) return; // bebendo café
+        if (PlayerItems.IsDrinking || Loader.IsLoading) return; // bebendo café / trocando de cena
+        PlayerLife life = player.GetComponent<PlayerLife>();
+        if (life != null && life.IsDead) return;
 
         if (canAttack && !isAttacking)
         {
@@ -119,6 +133,8 @@ public class Sword : MonoBehaviour
         playerSpriteRenderer = player.GetComponent<SpriteRenderer>();
         movement = player.GetComponent<PlayerMovement>();
         weaponSpriteRenderer = activeWeapon.GetComponentInChildren<SpriteRenderer>();
+        trailScale = SwordTrail.transform.localScale;
+        hitboxScale = swordCollision.transform.localScale;
         BuildArcHitbox();
         HideWeapon();
         swordCollision.SetActive(false);
@@ -169,6 +185,10 @@ public class Sword : MonoBehaviour
         bufferedAttack = false;
         swingTimer = 0;
         SwingId++;
+        comboStep = Time.time - lastSwingEnd <= ComboWindow ? (comboStep + 1) % 3 : 0;
+        IsFinisher = comboStep == 2;
+        SwordTrail.transform.localScale = trailScale * (IsFinisher ? 1.3f : 1f);
+        swordCollision.transform.localScale = hitboxScale * (IsFinisher ? 1.2f : 1f);
 
         ShowWeapon();
         playerHand.SetActive(true);
@@ -217,6 +237,7 @@ public class Sword : MonoBehaviour
         if (movement != null)
         {
             movement.lockedByAttack = true;
+            movement.attackSpeedFactor = moveSpeedWhileAttacking;
             movement.StartLunge(direction, lunge, lungeDuration);
         }
         StartCoroutine(SwingRoutine());
@@ -274,6 +295,7 @@ public class Sword : MonoBehaviour
         swordCollision.SetActive(false);
         yield return new WaitForSeconds(Mathf.Max(0, swingDuration - activeEnd));
 
+        lastSwingEnd = Time.time;
         bool chain = bufferedAttack;
         ResetSwing();
         if (chain) Attack();

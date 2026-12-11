@@ -1,10 +1,11 @@
-using System;
 using System.Collections;
-using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.SceneManagement;
 
+/// <summary>
+/// Vida do player. Todo dano (contato, tiro, golpe direto de chefe) passa por TakeDamage, que respeita
+/// uma invencibilidade s√≥: 0,6 s depois de levar dano (o player pisca) e durante a esquiva.
+/// </summary>
 public class PlayerLife : MonoBehaviour, IDamageable
 {
     [Header("Input")]
@@ -19,66 +20,69 @@ public class PlayerLife : MonoBehaviour, IDamageable
     [Header("Flash")]
     [SerializeField] private float flashDuration = 0.1f;
 
-    private bool isInTrigger = false;
+    public const float InvulnerableTime = 0.6f;
 
-    private bool isDead = false;
-
-    private int currentHealth = 0;
-    private bool canTakeDamage = true;
-    private float bulletSafeUntil;
-    private Collider2D contactCollider;
+    private bool isDead;
+    private int currentHealth;
+    private float invulnerableUntil;
+    private bool blinking;
 
     private SpriteRenderer spriteRenderer;
     private Material flashMaterial;
-
     private Rigidbody2D _playerRigidBody;
-
-
+    private PlayerMovement movement;
 
     public void Awake()
     {
         _playerRigidBody = GetComponent<Rigidbody2D>();
-        currentHealth = maxHealth;
+        movement = GetComponent<PlayerMovement>();
+        currentHealth = MaxHealth;
         spriteRenderer = GetComponent<SpriteRenderer>();
         if (spriteRenderer != null)
         {
-            // Clone o material para evitar alteraÁıes em outros objetos
+            // Clona o material para n√£o mexer em outros objetos
             flashMaterial = Instantiate(spriteRenderer.material);
             spriteRenderer.material = flashMaterial;
         }
     }
 
-
     /// <summary>
-    /// Avisa o HUD da cena atual. Cada cena tem a sua barra de vida, que comeÁa cheia: sem isto
-    /// parecia que a vida era curada ao trocar de ambiente (a vida real n„o mudava).
+    /// Avisa o HUD da cena atual. Cada cena tem a sua barra de vida, que come√ßa cheia: sem isto
+    /// parecia que a vida era curada ao trocar de ambiente (a vida real n√£o mudava).
     /// </summary>
     public void BroadcastHealth()
     {
         if (onPlayerHealthChanged != null) onPlayerHealthChanged.Raise(this, currentHealth);
     }
 
-    public int MaxHealth => maxHealth;
+    /// <summary>Vida m√°xima: a do prefab mais a que veio dos ba√∫s.</summary>
+    public int MaxHealth => maxHealth + GameProgress.Data.bonusHealth;
     public int CurrentHealth => currentHealth;
     public bool IsDead => isDead;
+    public bool IsInvulnerable => Time.time < invulnerableUntil || (movement != null && movement.IsDodging) || Loader.IsLoading;
 
-    /// <summary>Recupera vida (cafÈ, coroa de favos). Retorna false se n„o curou nada.</summary>
+    /// <summary>Recupera vida (caf√©, coroa de favos). Retorna false se n√£o curou nada.</summary>
     public bool Heal(int amount)
     {
-        if (isDead || currentHealth >= maxHealth) return false;
-        currentHealth = Mathf.Min(maxHealth, currentHealth + amount);
+        if (isDead || currentHealth >= MaxHealth) return false;
+        currentHealth = Mathf.Min(MaxHealth, currentHealth + amount);
         onPlayerHealthChanged.Raise(this, currentHealth);
         return true;
     }
 
     public void TakeDamage(int damage, Vector2 knockbackDirection)
     {
-        if (isDead) return; 
+        if (isDead || IsInvulnerable) return;
 
-        currentHealth -= damage;
-        HitStop.Trigger(EnemyLife.HitStopDuration); // hitstop curto ao sofrer dano
+        invulnerableUntil = Time.time + InvulnerableTime;
+        currentHealth = Mathf.Max(0, currentHealth - damage);
+        HitStop.Trigger(HitStop.Heavy);
         onPlayerHealthChanged.Raise(this, currentHealth);
-        if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(6f, .2f);
+        if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(7f, .25f);
+        ScreenFx.Hurt();
+        GameAudio.PlayerHurt();
+        if (movement != null && currentHealth > 0 && knockbackDirection.sqrMagnitude > 0.01f)
+            movement.Push(knockbackDirection, 0.9f, 0.12f);
         StartCoroutine(FlashEffect());
 
         if (Gamepad.current != null)
@@ -87,10 +91,34 @@ public class PlayerLife : MonoBehaviour, IDamageable
             Invoke(nameof(StopVibration), 0.3f);
         }
 
-        if (currentHealth <= 0 && !isDead)
+        if (currentHealth <= 0) StartCoroutine(Death());
+    }
+
+    private void Update()
+    {
+        bool blink = !isDead && Time.time < invulnerableUntil;
+        if (blink)
         {
-            StartCoroutine(Death());
+            blinking = true;
+            SetAlpha(Mathf.Repeat(Time.time * 12f, 1f) > 0.5f ? 1f : 0.35f);
         }
+        else if (blinking)
+        {
+            blinking = false;
+            SetAlpha(1f);
+        }
+        // Pouca vida: a borda da tela pulsa em vermelho
+        ScreenFx.LowHealth = !isDead && currentHealth <= 3 ? 1f - (currentHealth - 1) * 0.25f : 0f;
+    }
+
+    private void OnDisable() => ScreenFx.LowHealth = 0f;
+
+    private void SetAlpha(float a)
+    {
+        if (spriteRenderer == null) return;
+        Color c = spriteRenderer.color;
+        c.a = a;
+        spriteRenderer.color = c;
     }
 
     private IEnumerator Death()
@@ -98,7 +126,6 @@ public class PlayerLife : MonoBehaviour, IDamageable
         Animator animator = GetComponent<Animator>();
         animator.SetTrigger("Death");
         isDead = true;
-        canTakeDamage = false;
         input.DisablePlayerAction();
         _playerRigidBody.bodyType = RigidbodyType2D.Static;
 
@@ -108,17 +135,16 @@ public class PlayerLife : MonoBehaviour, IDamageable
         ProgressionManager.RespawnAfterDeath();
     }
 
-    /// <summary>Restaura o player depois da morte (vida, fÌsica, animaÁ„o e controles).</summary>
+    /// <summary>Restaura o player depois da morte (vida, f√≠sica, anima√ß√£o e controles).</summary>
     public void Revive()
     {
         StopAllCoroutines();
         CancelInvoke();
         StopVibration();
 
-        currentHealth = maxHealth;
+        currentHealth = MaxHealth;
         isDead = false;
-        canTakeDamage = true;
-        isInTrigger = false;
+        invulnerableUntil = 0f;
 
         _playerRigidBody.bodyType = RigidbodyType2D.Dynamic;
         _playerRigidBody.velocity = Vector2.zero;
@@ -135,96 +161,37 @@ public class PlayerLife : MonoBehaviour, IDamageable
         input.EnablePlayerAction();
     }
 
+    // Chamados pelo HitBoxDetection (hitbox filha do player)
+
     public void TriggerStay(Collider2D collision)
     {
-        if (collision.gameObject.CompareTag("Damager") && canTakeDamage && !isDead)
-        {
-            if (!isInTrigger)
-            {
-                StartCoroutine(DamageCooldown());
-            }
-        }
-        if (collision.gameObject.CompareTag("Enemy") && canTakeDamage && !isDead && EnemyMovement.CanHurtOnContact(collision))
-        {
-            contactCollider = collision;
-            if (!isInTrigger)
-            {
-                StartCoroutine(DamageCooldown());
-            }
-        }
+        bool hurts = collision.CompareTag("Damager") ||
+                     (collision.CompareTag("Enemy") && EnemyMovement.CanHurtOnContact(collision));
+        if (hurts) TakeDamage(1, Away(collision));
     }
 
-    public void TriggerEnter(Collider2D collision) {
-        // Depois de levar um tiro, meio segundo sem levar outro (numa rajada, v·rios acertavam no mesmo quadro)
-        if (collision.gameObject.CompareTag("EnemyBullet") && canTakeDamage && !isDead && Time.time >= bulletSafeUntil)
-        {
-            bulletSafeUntil = Time.time + 0.5f;
-            TakeDamage(1,Vector2.zero);
-        }
-    }
-
-    public void TriggerExit(Collider2D collision)
+    public void TriggerEnter(Collider2D collision)
     {
-        if (collision.gameObject.CompareTag("Damager") ||
-            collision.gameObject.CompareTag("Enemy") ||
-            collision.gameObject.CompareTag("EnemyBullet"))
-        {
-            isInTrigger = false;
-
-        }
+        if (collision.CompareTag("EnemyBullet")) TakeDamage(1, Away(collision));
     }
 
-    private IEnumerator DamageCooldown()
-    {
-        isInTrigger = true;
+    public void TriggerExit(Collider2D collision) { }
 
-        while (isInTrigger && canTakeDamage && !isDead)
-        {
-            // Contato que deixou de machucar (inimigo parou de avanÁar): o dano contÌnuo para
-            if (contactCollider != null && contactCollider.CompareTag("Enemy") && !EnemyMovement.CanHurtOnContact(contactCollider))
-            {
-                isInTrigger = false;
-                break;
-            }
-            TakeDamage(1, Vector2.zero);
-            canTakeDamage = false;
-
-            yield return new WaitForSeconds(0.3f);
-            canTakeDamage = true;
-
-            if (!isInTrigger || isDead)
-            {
-                break; 
-            }
-        }
-
-        isInTrigger = false;
-    }
-
-
+    private Vector2 Away(Collider2D from) => ((Vector2)(transform.position - from.bounds.center)).normalized;
 
     private IEnumerator FlashEffect()
     {
-        if (flashMaterial != null)
+        if (flashMaterial == null) yield break;
+        for (float t = 0f; t < flashDuration; t += Time.deltaTime)
         {
-            float elapsedTime = 0f;
-
-            while (elapsedTime < flashDuration)
-            {
-                float t = elapsedTime / flashDuration;
-                flashMaterial.SetFloat("_HitEffectAmount", Mathf.Lerp(0f, 1f, t));
-                elapsedTime += Time.deltaTime;
-                yield return null;
-            }
-
-            flashMaterial.SetFloat("_HitEffectAmount", 0f);
+            flashMaterial.SetFloat("_HitEffectAmount", Mathf.Lerp(0f, 1f, t / flashDuration));
+            yield return null;
         }
+        flashMaterial.SetFloat("_HitEffectAmount", 0f);
     }
-    void StopVibration()
+
+    private void StopVibration()
     {
-        if (Gamepad.current != null)
-        {
-            Gamepad.current.SetMotorSpeeds(0f, 0f); // Para os motores
-        }
+        if (Gamepad.current != null) Gamepad.current.SetMotorSpeeds(0f, 0f);
     }
 }

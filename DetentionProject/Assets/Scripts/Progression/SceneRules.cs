@@ -8,7 +8,7 @@ using UnityEngine.SceneManagement;
 ///
 /// Ordem da história:
 ///  1. Escola: Alice pede para derrotar as criaturas do corredor  -> libera os campi
-///  2. Campus Leste: Laura perdeu o pão de queijo (Caverna dos Slimes) -> Orbe azul; libera o Golem
+///  2. Campus Leste: buscar o pão de queijo da Laura no fundo da Caverna dos Slimes -> Orbe azul; libera o Golem
 ///  3. Caverna: Golem Guardião -> Núcleo do Golem; empurra as pedras da Floresta Rosa
 ///  4. Floresta Rosa: Abelha Rainha -> Coroa de Favos
 ///  5. Rainha + Golem derrotados -> escada do subsolo; Diretor -> final
@@ -24,6 +24,7 @@ public static class SceneRules
         RebindNavMeshAgents(scene);
         FixCaveDoors(scene);
         ApplyScene(scene);
+        MapFill.Apply(scene); // baús, tochas, inimigos e móveis nos trechos vazios
         UnstickNpcsFromWalls(scene);
         NpcNameLabel.AttachAll(scene); // nome embaixo de cada NPC (inclusive os criados acima)
     }
@@ -130,6 +131,7 @@ public static class SceneRules
 
             case nameof(Loader.Scene.UndergroundDungeon):
                 PlaceCafeteriaNear(scene, FindSpawnPoint(scene, 1), new Vector2(1.8f, 0f)); // logo depois da escada
+                Cafeteria.Place(scene, new Vector3(134f, -27f, 0f)); // último corredor, antes do Diretor
                 break;
 
             case nameof(Loader.Scene.Cave):
@@ -139,12 +141,14 @@ public static class SceneRules
                 LockTransitions(scene, RocksMessage,
                     new[] { Loader.Scene.PinkForestConectionCave }, ProgressRequirement.GolemCore);
                 PlaceRocks(scene, Loader.Scene.PinkForestConectionCave, "cave");
+                Cafeteria.Place(scene, new Vector3(36.5f, 24f, 0f)); // salão na frente da porta do Golem
                 SpawnOtton(scene);
                 ScatterSlimes(scene, 7);
                 break;
 
             case nameof(Loader.Scene.SlimeCave):
                 ThinSlimes(scene, 0.55f);
+                CandyBagPickup.Place(scene);
                 break;
 
             case nameof(Loader.Scene.WestCampus):
@@ -156,17 +160,17 @@ public static class SceneRules
 
             case nameof(Loader.Scene.QueenBeeBattle):
                 ArenaGate.Place(scene, new Vector3(3.1f, 11.8f, 0f), 3f);
-                SetupBoss(scene, "QueenBee", BossId.QueenBee, 52, false, 14f, 7f, 4);
+                SetupBoss(scene, "QueenBee", BossId.QueenBee, 150, false, 14f, 7f, 4);
                 break;
 
             case nameof(Loader.Scene.GolemBattle):
                 ArenaGate.Place(scene, new Vector3(-6.5f, 6.6f, 0f), 5.3f);
-                SetupBoss(scene, "Golem", BossId.Golem, 85, false, 13f, 5f, 0);
+                SetupBoss(scene, "Golem", BossId.Golem, 110, false, 13f, 5f, 0);
                 break;
 
             case nameof(Loader.Scene.DirectorBattle):
                 ArenaGate.Place(scene, new Vector3(-6.5f, 7f, 0f), 5f);
-                SetupBoss(scene, "Director", BossId.Director, 70, true, 13f, 6f, 4);
+                SetupBoss(scene, "Director", BossId.Director, 140, true, 13f, 6f, 4);
                 GameObject director = FindInScene(scene, "Director");
                 if (director != null) DirectorIntro.Place(scene, director.GetComponent<BossController>(), 7f);
                 break;

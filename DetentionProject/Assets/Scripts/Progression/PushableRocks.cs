@@ -38,6 +38,20 @@ public class PushableRocks : MonoBehaviour
         r.Build(scene, b);
     }
 
+    private static Material litMaterial;
+    private static Material LitMaterial
+    {
+        get
+        {
+            if (litMaterial == null)
+            {
+                Shader s = Shader.Find("Universal Render Pipeline/2D/Sprite-Lit-Default");
+                if (s != null) litMaterial = new Material(s);
+            }
+            return litMaterial;
+        }
+    }
+
     private void Build(Scene scene, Bounds passage)
     {
         Grid grid = null;
@@ -89,6 +103,7 @@ public class PushableRocks : MonoBehaviour
             SpriteRenderer sr = rock.AddComponent<SpriteRenderer>();
             sprites.TryGetValue(RockSprites[i % RockSprites.Length], out Sprite sp);
             sr.sprite = sp;
+            if (LitMaterial != null) sr.sharedMaterial = LitMaterial; // no escuro ela brilhava
             if (psr != null)
             {
                 sr.sortingLayerID = psr.sortingLayerID;

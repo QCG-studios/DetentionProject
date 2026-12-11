@@ -62,7 +62,7 @@ public class PadLayoutOption : MonoBehaviour
         if (label != null)
         {
             TextMeshProUGUI copy = Instantiate(label.gameObject, rt, false).GetComponent<TextMeshProUGUI>();
-            if (copy != null) copy.text = "Controller:";
+            if (copy != null) copy.text = "Controle:";
         }
 
         PadLayoutOption option = go.AddComponent<PadLayoutOption>();

@@ -49,9 +49,33 @@ public class MainMenuManager : MonoBehaviour
         ProgressionManager.ContinueGame();
     }
 
+    private float confirmUntil;
+
     public void newGame()
     {
-        SceneManager.LoadScene(1);
+        // Já existe um jogo salvo: pede para confirmar no próprio botão
+        if (SaveManager.LoadPlayerData() != null && Time.unscaledTime > confirmUntil)
+        {
+            confirmUntil = Time.unscaledTime + 4f;
+            GameObject selected = UnityEngine.EventSystems.EventSystem.current != null ? UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject : null;
+            TMPro.TMP_Text label = selected != null ? selected.GetComponentInChildren<TMPro.TMP_Text>() : null;
+            if (label != null) { StartCoroutine(AskConfirmation(label)); return; }
+        }
+        GameAudio.Confirm();
+        Loader.Load(Loader.Scene.PlayerSelection);
+    }
+
+    private IEnumerator AskConfirmation(TMPro.TMP_Text label)
+    {
+        GameAudio.Denied();
+        string original = label.text;
+        bool autoSize = label.enableAutoSizing;
+        label.enableAutoSizing = true;
+        label.fontSizeMax = label.fontSize;
+        label.text = "Apagar o jogo salvo?";
+        while (Time.unscaledTime < confirmUntil) yield return null;
+        label.text = original;
+        label.enableAutoSizing = autoSize;
     }
 
     public void ExitApplication()

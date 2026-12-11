@@ -21,6 +21,8 @@ public class HealthBar : MonoBehaviour
     {
         if (data is int health)
         {
+            if (sender is PlayerLife life && life.MaxHealth > 0) SetMaxHealth(life.MaxHealth);
+            BarTrail.Attach(slider, new Color(1f, 0.92f, 0.75f, 0.9f));
             SetHealth(health);
         }
     }

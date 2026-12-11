@@ -28,6 +28,7 @@ public class BossLife : EnemyLife
     private bool dead;
     private BossController controller;
 
+    public BossId Id => bossId;
     public bool IsDead => dead;
     public float Health => currentHealth;
     public float HealthFraction => maxHealth > 0 ? currentHealth / maxHealth : 0f;
@@ -133,10 +134,21 @@ public class BossLife : EnemyLife
             controller.OnShieldHit();
             return;
         }
+        if (controller != null && controller.IsGuarded) WarnGuarded();
         // Golem cansado/preso (núcleo exposto) toma dano extra: é a hora de bater nele.
         if (controller != null) amount = Mathf.Max(1, Mathf.RoundToInt(amount * controller.DamageMultiplier));
         base.TakeDamage(amount, Vector2.zero); // chefes não sofrem knockback
         GameUI.Instance.SetBossHealth(currentHealth / maxHealth);
+    }
+
+    private float guardWarned = -100f;
+
+    /// <summary>Avisa (no máximo a cada 12 s) que as abelhas estão protegendo a Rainha.</summary>
+    private void WarnGuarded()
+    {
+        if (Time.time - guardWarned < 12f) return;
+        guardWarned = Time.time;
+        GameUI.Instance.ShowMessage("As abelhas estão protegendo a Rainha!\nDerrote as abelhas para o golpe valer inteiro.", 2.5f);
     }
 
     /// <summary>Chefes não são empurrados (nem pela espada, nem pelo NavMeshAgent).</summary>
@@ -154,7 +166,10 @@ public class BossLife : EnemyLife
 
         if (_collider != null) _collider.enabled = false;
 
-        GameUI.Instance.ShowMessage($"{GameProgress.BossDisplayName(bossId)} foi derrotado!", 3f);
+        GameUI.Instance.ShowBanner(GameProgress.BossDisplayName(bossId), bossId == BossId.QueenBee ? "foi derrotada!" : "foi derrotado!", 2.6f);
+        GameAudio.BossDefeated();
+        HitStop.SlowMotion(0.2f, 0.8f);
+        if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(9f, 0.8f);
         GameUI.Instance.StartCoroutine(RewardAfterDelay(GameProgress.BossReward(bossId), transform.position));
 
         if (endsGameOnDeath)
@@ -166,27 +181,68 @@ public class BossLife : EnemyLife
     /// <summary>O item do chefe aparece depois que ele some (momento de obtenção).</summary>
     private static IEnumerator RewardAfterDelay(KeyItem reward, Vector3 from)
     {
-        yield return new WaitForSeconds(1.6f);
+        // O item já entra no progresso agora (fechar o jogo aqui não o perde); a cena dele vem depois
+        KeyItems.Grant(reward, from, false);
+        yield return new WaitForSeconds(2.4f);
         KeyItems.Grant(reward, from);
     }
 
     private static IEnumerator EndingAfterDelay()
     {
-        yield return new WaitForSeconds(2f);
+        yield return new WaitForSeconds(3f);
         while (ItemCutscene.IsPlaying) yield return null; // cutscene do Crânio de Dragão
         yield return new WaitForSeconds(1f);
         yield return GameUI.Instance.PlayEnding();
     }
 
+    /// <summary>
+    /// Queda do chefe: estouros pelo corpo e, por tipo, o Golem desmorona em lascas, a Rainha perde
+    /// altura e o Diretor queima (o mesmo fogo pixelado da bola de fogo).
+    /// </summary>
     private IEnumerator FadeOut()
     {
         SpriteRenderer sr = _spriteRenderer;
         Color start = sr != null ? sr.color : Color.white;
-        for (float t = 0; t < fadeOutDuration; t += Time.deltaTime)
+        Vector3 origin = transform.position, scale = transform.localScale;
+        Color tone = HitFx.ColorOf(this);
+        PixelFireTrail fire = null;
+        GameObject p = GameObject.FindGameObjectWithTag("Player");
+        PlayerMovement move = p != null ? p.GetComponent<PlayerMovement>() : null;
+        ParticleSystemRenderer dust = move != null && move.dust != null ? move.dust.GetComponent<ParticleSystemRenderer>() : null;
+        if (bossId == BossId.Director && dust != null && sr != null)
+            fire = PixelFireTrail.Create("FogoFinal", dust.sharedMaterial, sr.sortingLayerID, sr.sortingOrder + 5, gameObject.scene);
+
+        FightCamera view = p != null ? FightCamera.Frame(p.transform, transform, Vector3.zero) : null; // a queda aparece na tela
+        float duration = fadeOutDuration * 1.5f, nextBurst = 0f, fireTime = 0f;
+        for (float t = 0; t < duration; t += Time.deltaTime)
         {
-            if (sr != null) sr.color = new Color(start.r, start.g, start.b, 1 - t / fadeOutDuration);
+            float k = t / duration;
+            Bounds body = sr != null ? sr.bounds : new Bounds(origin, Vector3.one);
+            if (k > 0.8f && view != null) { view.Release(); view = null; }
+            if (t >= nextBurst && k < 0.85f)
+            {
+                nextBurst = t + 0.16f;
+                Vector3 at = body.center + new Vector3(Random.Range(-0.3f, 0.3f) * body.size.x, Random.Range(-0.3f, 0.3f) * body.size.y, 0f);
+                HitFx.Burst(at, tone, 14, 6f, 3f);
+                GameAudio.Explosion(0.45f);
+                if (bossId == BossId.Golem) BossFx.Chips(at, 8, 5f, null);
+                if (bossId == BossId.Golem) BossFx.Dust(at, 4, 0.5f, 2f);
+            }
+            fireTime += Time.deltaTime * 170f * (1f - k);
+            for (; fire != null && fireTime >= 1f; fireTime -= 1f)
+            {
+                Vector2 at = Random.insideUnitCircle;
+                fire.Spray(body.center + new Vector3(at.x * 0.4f * body.size.x, at.y * 0.4f * body.size.y, 0f),
+                               new Vector2(Random.Range(-0.6f, 0.6f), Random.Range(1f, 3f)), Random.Range(0.4f, 0.9f), Random.Range(2f, 5f), 1f);
+            }
+
+            transform.position = origin + new Vector3(Random.Range(-0.05f, 0.05f), bossId == BossId.QueenBee ? -1.1f * k * k : 0f, 0f);
+            if (bossId == BossId.Golem) transform.localScale = new Vector3(scale.x * (1f + 0.15f * k), scale.y * (1f - 0.45f * k), scale.z);
+            if (sr != null) sr.color = new Color(start.r, start.g, start.b, 1f - Mathf.Clamp01((k - 0.45f) / 0.55f));
             yield return null;
         }
+        if (view != null) view.Release();
+        if (fire != null) fire.StopEmitting();
         gameObject.SetActive(false);
     }
 

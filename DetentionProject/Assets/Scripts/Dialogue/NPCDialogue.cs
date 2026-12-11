@@ -31,6 +31,7 @@ public class NPCDialogue : MonoBehaviour {
     protected bool shouldShowText;
     protected bool showingText;
     protected string textToShow;
+    private int shownFrame;
 
     protected void OnEnable()
     {
@@ -41,9 +42,18 @@ public class NPCDialogue : MonoBehaviour {
         input.SkipDialogueEvent -= OnSkipDialogue;
     }
 
+    private int skipFrame = -1;
     protected void OnSkipDialogue() {
+        Skip();
+    }
+
+    /// <summary>Avança uma vez por frame (a tecla chega pelo UIInputReader e pela leitura direta).</summary>
+    private void Skip() {
+        if (skipFrame == Time.frameCount) return;
+        skipFrame = Time.frameCount;
         if (showingText)
         {
+            if (Typewriter.Finish(showPlayer ? PlayerText : NpcText)) return; // primeiro completa a fala, depois avança
             showingText = false;
             (showPlayer ? PlayerContainer : NpcContainer).SetActive(false);
             (showPlayer ? PlayerText : NpcText).gameObject.SetActive(false);
@@ -107,6 +117,7 @@ public class NPCDialogue : MonoBehaviour {
         if (NpcName != null) NpcName.text = FallbackNpcName();
         if (!isInConversation) { 
             DialogueSystem.ResetConversation();
+            shownFrame = Time.frameCount;
             isInConversation = true;
             current = this;
             (showPlayer ? PlayerContainer : NpcContainer).SetActive(true);
@@ -131,10 +142,13 @@ public class NPCDialogue : MonoBehaviour {
             if (playerInput != null) playerInput.DisablePlayerAction();
             (showPlayer ? PlayerContainer : NpcContainer).SetActive(true);
             (showPlayer ? PlayerText : NpcText).gameObject.SetActive(true);
-            (showPlayer ? PlayerText : NpcText).text = textToShow;
+            Typewriter.Play(showPlayer ? PlayerText : NpcText, textToShow, showPlayer || NpcName == null ? "" : NpcName.text);
+            shownFrame = Time.frameCount;
             showingText = true;
             shouldShowText = false;
         }
+        // Mesmas teclas das conversas de missão
+        if (showingText && Time.frameCount > shownFrame + 1 && GameUI.ConfirmPressedThisFrame()) Skip();
         if (!showingText) {
             // O grafo de alguns NPCs termina num estado que faz o runtime do DialogueGraph
             // lançar exceção; antes isso deixava a conversa presa e os controles do player

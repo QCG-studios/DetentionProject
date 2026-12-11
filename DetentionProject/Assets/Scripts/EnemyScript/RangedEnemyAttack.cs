@@ -36,7 +36,7 @@ public class RangedEnemyAttack : EnemyAttack
             player = GameObject.FindGameObjectWithTag("Player");
             if (player == null) return;
         }
-        if (shooting || EnemyFreeze.Active) return;
+        if (shooting || EnemyFreeze.Active || Defeated) return;
 
         float distance = Vector2.Distance(transform.position, player.transform.position);
         if (distance >= attackDistance) return;
@@ -48,6 +48,17 @@ public class RangedEnemyAttack : EnemyAttack
         StartCoroutine(ShootRoutine());
     }
 
+    private EnemyLife life;
+    /// <summary>Morreu (a animação de morte ainda toca): não atira mais.</summary>
+    private bool Defeated
+    {
+        get
+        {
+            if (life == null) life = GetComponent<EnemyLife>();
+            return life != null && life.IsDefeated;
+        }
+    }
+
     private IEnumerator ShootRoutine()
     {
         shooting = true;
@@ -57,12 +68,12 @@ public class RangedEnemyAttack : EnemyAttack
         Color baseColor = sprite != null ? sprite.color : Color.white;
         for (float t = 0; t < 0.4f; t += Time.deltaTime)
         {
-            if (EnemyFreeze.Active) break; // o player começou a conversar: desiste do tiro
+            if (EnemyFreeze.Active || Defeated) break; // o player começou a conversar: desiste do tiro
             if (sprite != null) sprite.color = Color.Lerp(baseColor, new Color(1f, 0.9f, 0.4f, baseColor.a), Mathf.PingPong(t * 10f, 1f));
             yield return null;
         }
         if (sprite != null) sprite.color = baseColor;
-        if (EnemyFreeze.Active)
+        if (EnemyFreeze.Active || Defeated)
         {
             if (movement != null) EnemyCoordinator.ReleaseToken(movement);
             timer = 0f;

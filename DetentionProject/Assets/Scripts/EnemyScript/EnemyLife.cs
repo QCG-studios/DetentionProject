@@ -40,7 +40,7 @@ public class EnemyLife : MonoBehaviour, IDamageable
     /// <summary>Sem vida (morrendo).</summary>
     public bool IsDefeated => currentHealth <= 0;
 
-    public const float HitStopDuration = 0.066f; // ~4 frames
+    public const float HitStopDuration = HitStop.Light;
     protected bool isFlashing = false;
 
     protected SpriteRenderer _spriteRenderer;
@@ -89,7 +89,7 @@ public class EnemyLife : MonoBehaviour, IDamageable
 
             Vector2 knockbackDirection = (transform.position - collision.transform.position).normalized;
             ignoreCooldown = true;
-            TakeDamage(1, knockbackDirection * 1.6f); // espada empurra mais
+            TakeDamage(Sword.Damage, knockbackDirection * (Sword.IsFinisher ? 2.6f : 1.6f)); // espada empurra mais
             ignoreCooldown = false;
         }
         if (collision.CompareTag("FireBall"))
@@ -109,6 +109,9 @@ public class EnemyLife : MonoBehaviour, IDamageable
         }
     }
 
+    /// <summary>Meio do corpo (de onde saem as partículas).</summary>
+    public Vector3 BodyCenter => _spriteRenderer != null ? _spriteRenderer.bounds.center : transform.position;
+
     protected void GetComponents()
     {
         _animator = GetComponent<Animator>();
@@ -122,6 +125,13 @@ public class EnemyLife : MonoBehaviour, IDamageable
         }
 
         _spriteRenderer = GetComponent<SpriteRenderer>();
+    }
+
+    /// <summary>Aumenta a vida (inimigos das áreas finais).</summary>
+    public void Toughen(float multiplier)
+    {
+        maxHealth = Mathf.RoundToInt(maxHealth * multiplier);
+        currentHealth = maxHealth;
     }
 
     public virtual void TakeDamage(int amount, Vector2 knockbackDirection)
@@ -140,8 +150,12 @@ public class EnemyLife : MonoBehaviour, IDamageable
         lastHitTime = Time.time;
 
         currentHealth -= amount;
-        if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(6f, 0.2f);
-        if (!hitByFireball) HitStop.Trigger(HitStopDuration); // bola de fogo não tem hitstop
+        bool killed = currentHealth <= 0;
+        bool finisher = ignoreCooldown && !hitByFireball && Sword.IsFinisher;
+        if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(killed ? 4f : finisher ? 3f : 2f, 0.2f);
+        if (!hitByFireball) HitStop.Trigger(killed || finisher ? HitStop.Medium : HitStop.Light); // bola de fogo não tem hitstop
+        HitFx.Hit(BodyCenter, knockbackDirection, HitFx.ColorOf(this), killed || finisher);
+        GameAudio.EnemyHit(this, finisher);
 
         if (_hitEffectCoroutine == null)
         {
@@ -175,9 +189,9 @@ public class EnemyLife : MonoBehaviour, IDamageable
     private IEnumerator AgentKnockback(NavMeshAgent agent, Vector2 direction)
     {
         // Distância fixa (o knockbackForce de cada prefab é um impulso de Rigidbody, em outra escala)
-        float distance = Mathf.Clamp(direction.magnitude, 0.5f, 1.6f) * 0.65f; // ~0,65 (normal) / ~1 (espada)
+        float distance = Mathf.Clamp(direction.magnitude, 0.5f, 2.6f) * 0.65f; // ~0,65 (normal) / ~1 (espada)
         SlimeMovement slime = GetComponent<SlimeMovement>();
-        if (slime != null && slime.IsSlime) distance *= 2.4f; // slimes são leves: voam longe (~2,5 com a espada)
+        if (slime != null && slime.IsSlime) distance = Mathf.Min(distance * 2.4f, 3.2f); // slimes são leves: voam longe (~2,5 com a espada)
         yield return AgentPush.Push(agent, direction.normalized * distance, knockbackDuration);
     }
 
@@ -194,6 +208,8 @@ public class EnemyLife : MonoBehaviour, IDamageable
     protected virtual void Die()
     {
         OnEnemyKilled?.Invoke(this);
+        HitFx.Burst(BodyCenter, HitFx.ColorOf(this), 16, 5f, 2.4f);
+        GameAudio.EnemyDeath(this);
         StartCoroutine(DestroyAfterSeconds(0.6f));
         _animator.SetTrigger("Death");
     }

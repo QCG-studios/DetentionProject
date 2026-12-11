@@ -14,11 +14,22 @@ public class PlayerStamina : MonoBehaviour
 
     private float currentStamina;
     private Coroutine regenCoroutine;
-    private Coroutine regenDelayCoroutine;
+    /// <summary>Pausa depois de gastar (esquiva/corrida) antes de regenerar.</summary>
+    private const float RegenDelay = 0.8f;
+    private float regenBlockedUntil;
+
+    /// <summary>Stamina máxima: a do prefab mais a que veio dos baús.</summary>
+    public int MaxStamina => maxStamina + GameProgress.Data.bonusStamina;
 
     private void Awake()
     {
-        currentStamina = maxStamina;
+        currentStamina = MaxStamina;
+    }
+
+    public void Refill()
+    {
+        currentStamina = MaxStamina;
+        onStaminaChanged.Raise(this, currentStamina);
     }
 
     public float GetCurrentStamina()
@@ -28,8 +39,9 @@ public class PlayerStamina : MonoBehaviour
 
     public void UseStamina()
     {
+        regenBlockedUntil = Time.time + RegenDelay * 0.5f;
         currentStamina -= staminaUseRate * Time.deltaTime;
-        currentStamina = Mathf.Clamp(currentStamina, 0, maxStamina);
+        currentStamina = Mathf.Clamp(currentStamina, 0, MaxStamina);
         onStaminaChanged.Raise(this, currentStamina);
 
         StopRegen();
@@ -38,16 +50,11 @@ public class PlayerStamina : MonoBehaviour
     public void UpdateStamina(float value)
     {
         currentStamina += value;
-        currentStamina = Mathf.Clamp(currentStamina, 0, maxStamina);
+        currentStamina = Mathf.Clamp(currentStamina, 0, MaxStamina);
         onStaminaChanged.Raise(this, currentStamina);
 
         StopRegen();
-
-        if (regenDelayCoroutine != null)
-        {
-            StopCoroutine(regenDelayCoroutine);
-        }
-        regenDelayCoroutine = StartCoroutine(StartRegenDelay(3f));
+        if (value < 0f) regenBlockedUntil = Time.time + RegenDelay;
     }
 
     private void StopRegen()
@@ -61,24 +68,18 @@ public class PlayerStamina : MonoBehaviour
 
     public void StartRegen()
     {
-        if (regenCoroutine == null)
+        if (regenCoroutine == null && Time.time >= regenBlockedUntil)
         {
             regenCoroutine = StartCoroutine(RegenStamina());
         }
     }
 
-    private IEnumerator StartRegenDelay(float delay)
-    {
-        yield return new WaitForSeconds(delay);
-        StartRegen();
-    }
-
     private IEnumerator RegenStamina()
     {
-        while (currentStamina < maxStamina)
+        while (currentStamina < MaxStamina)
         {
             currentStamina += staminaRegenRate * Time.deltaTime;
-            currentStamina = Mathf.Clamp(currentStamina, 0, maxStamina);
+            currentStamina = Mathf.Clamp(currentStamina, 0, MaxStamina);
             onStaminaChanged.Raise(this, currentStamina);
             yield return null;
         }

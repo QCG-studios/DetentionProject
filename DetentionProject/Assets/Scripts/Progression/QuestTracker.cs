@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 /// <summary>
 /// Conta os inimigos derrotados para as quests e aplica o efeito da Coroa de Favos.
@@ -15,7 +14,6 @@ public static class QuestTracker
 
     // Os nomes dos objetos nas cenas nem sempre batem com o prefab (ex.: gárgulas chamadas
     // "GreenSlime Variant" no Campus Leste): o tipo vem do desenho (EnemyMovement.IsSlime/IsGargoyle).
-    private static bool IsSlimeCave => SceneManager.GetActiveScene().name == nameof(Loader.Scene.SlimeCave);
 
     private static void OnEnemyKilled(EnemyLife enemy)
     {
@@ -23,19 +21,6 @@ public static class QuestTracker
 
         ProgressData d = GameProgress.Data;
         bool changed = false;
-
-        // Laura: um dos slimes da Caverna dos Slimes engoliu o pão de queijo
-        if (d.lauraQuest == QuestState.Active && IsSlimeCave)
-        {
-            d.lauraSlimeKills++;
-            changed = true;
-            if (d.lauraSlimeKills >= GameProgress.LauraSlimesNeeded)
-            {
-                d.lauraQuest = QuestState.ReadyToTurnIn;
-                GameUI.Instance.ShowMessage("Um slime deixou cair algo...", 2f);
-                KeyItems.Grant(KeyItem.CandyBag);
-            }
-        }
 
         EnemyMovement kind = enemy.GetComponent<EnemyMovement>();
 
@@ -45,11 +30,11 @@ public static class QuestTracker
             d.ronaldaGargoyleKills++;
             changed = true;
             if (d.ronaldaGargoyleKills < GameProgress.RonaldaGargoylesNeeded)
-                GameUI.Instance.ShowMessage($"Pedaços de gárgula: {d.ronaldaGargoyleKills}/{GameProgress.RonaldaGargoylesNeeded}", 1.2f);
+                GameUI.Instance.ShowMessage($"Pedaços de gárgula: {d.ronaldaGargoyleKills}/{GameProgress.RonaldaGargoylesNeeded}", 1.6f, "ronalda");
             else
             {
                 d.ronaldaQuest = QuestState.ReadyToTurnIn;
-                GameUI.Instance.ShowMessage($"Você juntou {GameProgress.RonaldaGargoylesNeeded} pedaços de gárgula! Leve para a Ronalda.");
+                GameUI.Instance.ShowMessage($"Você juntou {GameProgress.RonaldaGargoylesNeeded} pedaços de gárgula! Leve para a Ronalda.", 3.5f, "ronalda");
             }
         }
 
@@ -59,11 +44,11 @@ public static class QuestTracker
             d.ottonSlimeKills++;
             changed = true;
             if (d.ottonSlimeKills < GameProgress.OttonSlimes)
-                GameUI.Instance.ShowMessage($"Desafio do Otton: {d.ottonSlimeKills}/{GameProgress.OttonSlimes} slimes", 1.2f);
+                GameUI.Instance.ShowMessage($"Desafio do Otton: {d.ottonSlimeKills}/{GameProgress.OttonSlimes} slimes", 1.6f, "otton");
             else
             {
                 d.ottonQuest = QuestState.ReadyToTurnIn;
-                GameUI.Instance.ShowMessage("Desafio completo! Volte para o Otton, na Caverna.");
+                GameUI.Instance.ShowMessage("Desafio completo! Volte para o Otton, na Caverna.", 3.5f, "otton");
             }
         }
 
@@ -72,9 +57,7 @@ public static class QuestTracker
         // Coroa de Favos: recupera vida a cada inimigo derrotado
         if (d.hasHoneyCrown)
         {
-            GameObject player = GameObject.FindGameObjectWithTag("Player");
-            PlayerLife life = player != null ? player.GetComponent<PlayerLife>() : null;
-            if (life != null) life.Heal(1);
+            HoneyDrop.Spawn(enemy.BodyCenter);
         }
     }
 }

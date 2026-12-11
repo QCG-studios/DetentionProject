@@ -28,6 +28,8 @@ namespace SmallHedge.SoundManager
             SoundList soundList = instance.SO.sounds[(int)sound];
             AudioClip[] clips = soundList.sounds;
             AudioClip randomClip = clips[UnityEngine.Random.Range(0, clips.Length)];
+            if (sound == SoundType.Footsteps && GameAudio.Step() != null) randomClip = GameAudio.Step();
+            if (randomClip == null) return; // som sem arquivo configurado
 
             float pitch = UnityEngine.Random.Range(soundList.pitchMin, soundList.pitchMax);
 

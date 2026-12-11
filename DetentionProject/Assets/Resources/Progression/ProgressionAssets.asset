@@ -25,6 +25,12 @@ MonoBehaviour:
   soundManagerPrefab: {fileID: 9084391416445031982, guid: cabb164b71de90a428e16c498012e6bb, type: 3}
   cafeteriaSize: {x: 1, y: 1.5}
   queenMinionPrefab: {fileID: 3380907391798982308, guid: 00b1bd506b4c78b4aa8f43c02c697a80, type: 3}
+  krokaPrefab: {fileID: 8528620333845963381, guid: 59dd7511429a4044ab1958597ab69698, type: 3}
+  gargoylePrefab: {fileID: 8528620333845963381, guid: 2d791abf1d636144cb0cbc90adaa6e6f, type: 3}
+  fireSkullPrefab: {fileID: 1404856968650149163, guid: 2756021b25548fd4da56c4034c20fbd5, type: 3}
+  torchPrefab: {fileID: 7353480938144259302, guid: f98354cbfb99a2341ac1fcc60ccf0a62, type: 3}
+  chestPrefab: {fileID: 8172423153235719564, guid: 3c3b785eece53274789ce4356ad52575, type: 3}
+  spikesPrefab: {fileID: 7662884753915364955, guid: 9fb5ac711bb402049a2c37e3438f8c03, type: 3}
   sfxMixerGroup: {fileID: -4717263993471552668, guid: 4e33a688a3ad3234ea8c1d2b452e5c2b, type: 2}
   shotSound: {fileID: 8300000, guid: f11db4559b3ffff45b62e9327fc5535d, type: 3}
   rockSound: {fileID: 8300000, guid: b7f8695cf65a4f24eb37544298821146, type: 3}

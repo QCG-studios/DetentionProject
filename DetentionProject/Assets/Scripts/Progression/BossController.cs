@@ -60,7 +60,19 @@ public class BossController : MonoBehaviour
     private int queenAttacksSinceTired;
 
     /// <summary>Multiplicador do dano recebido (Golem cansado toma dano dobrado).</summary>
-    public float DamageMultiplier => damageMultiplier;
+    public float DamageMultiplier => damageMultiplier * (IsGuarded ? 0.5f : 1f);
+
+    /// <summary>Rainha com duas abelhas ou mais em volta: elas a protegem e o golpe vale metade.</summary>
+    public bool IsGuarded
+    {
+        get
+        {
+            if (bossId != BossId.QueenBee || damageMultiplier > 1f) return false;
+            int alive = 0;
+            foreach (GameObject m in minions) if (m != null) alive++;
+            return alive >= 2;
+        }
+    }
 
     public void Configure(BossId id, float aggro, float radius, int minionCap)
     {
@@ -139,14 +151,18 @@ public class BossController : MonoBehaviour
             if (intro != null) yield return intro.Reveal();
             IsInvulnerable = false;
             GameUI.Instance.ShowBossBar(GameProgress.BossDisplayName(bossId));
+            GameAudio.BossIntro();
             yield return new WaitForSeconds(0.9f);
         }
         else
         {
             GameUI.Instance.ShowBossBar(GameProgress.BossDisplayName(bossId));
-            GameUI.Instance.ShowMessage(IntroText(), 2.5f);
+            GameUI.Instance.ShowBanner(GameProgress.BossDisplayName(bossId), IntroText(), 2.4f);
+            GameAudio.BossIntro();
             if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(4f, 0.6f);
+            FightCamera intro = player != null ? FightCamera.Frame(player, transform, Vector3.zero) : null;
             yield return new WaitForSeconds(1.5f);
+            if (intro != null) intro.Release();
         }
 
         while (!life.IsDead)
@@ -329,7 +345,7 @@ public class BossController : MonoBehaviour
 
     private const int PatternsPerOpening = 3; // a ajuda aparece umas três vezes na luta
     private const float OpeningTime = 7f;
-    private const int PartnerDamage = 8;
+    private const int PartnerDamage = 16;
     private bool directorOpen;
     private PixelFireTrail scaleFire;
     private float scaleEmit, lastShieldHit = -10f;
@@ -915,13 +931,13 @@ public class BossController : MonoBehaviour
         if (bossId == BossId.Director)
         {
             foreach (EnemyBullet b in FindObjectsOfType<EnemyBullet>()) Destroy(b.gameObject); // começa a fase 2 com a tela limpa
-            GameUI.Instance.ShowMessage("O Diretor está furioso!", 2.5f);
+            GameUI.Instance.ShowBanner("O Diretor", "está furioso!", 2f);
             if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(10f, 1f);
             yield return Telegraph(1.5f, true);
         }
         else
         {
-            GameUI.Instance.ShowMessage(GameProgress.BossDisplayName(bossId) + " está furioso!", 2f);
+            GameUI.Instance.ShowBanner(GameProgress.BossDisplayName(bossId), bossId == BossId.QueenBee ? "está furiosa!" : "está furioso!", 2f);
             if (bossId == BossId.Golem) yield return GolemRage();
             else yield return Telegraph(1f, true);
         }
@@ -1596,6 +1612,7 @@ public class BossController : MonoBehaviour
         float side = Random.value < 0.5f ? -1f : 1f;
         BossFx.Dust(transform.position + new Vector3(0.7f * side, -0.55f, 0f), 2, 0.2f, 1.2f);
         if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(1f, 0.08f);
+        if (AudioLibrary.Instance != null) GameSfx.Play(AudioLibrary.Instance.stepStone, 0.7f, 0.5f, 0.6f);
     }
 
     private Vector3 ClampGolemTarget(Vector3 pos)

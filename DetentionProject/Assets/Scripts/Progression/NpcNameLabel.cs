@@ -12,6 +12,8 @@ public class NpcNameLabel : MonoBehaviour
 {
     private SpriteRenderer npcSprite;
     private TextMeshPro label;
+    private Transform player;
+    private float alpha;
     private float bottomOffset = float.NaN;
 
     public static void AttachAll(Scene scene)
@@ -72,6 +74,14 @@ public class NpcNameLabel : MonoBehaviour
         }
         float bottom = float.IsNaN(bottomOffset) ? -0.6f : bottomOffset;
         label.transform.position = new Vector3(transform.position.x, transform.position.y + bottom - 0.22f, transform.position.z);
+
+        // Só aparece por perto; colado no NPC (ou conversando) some, para não ficar em cima do player
+        if (player == null) player = GameObject.FindGameObjectWithTag("Player")?.transform;
+        float distance = player != null ? Vector2.Distance(player.position, transform.position) : 99f;
+        bool below = player != null && player.position.y < transform.position.y && Mathf.Abs(player.position.x - transform.position.x) < 1f;
+        bool show = distance < 5f && !(below && distance < 1.7f) && !GameUI.IsTalkingOrCutscene && !NPCDialogue.AnyInConversation;
+        alpha = Mathf.MoveTowards(alpha, show ? 1f : 0f, Time.deltaTime * 5f);
+        label.alpha = alpha;
     }
 
     private void OnEnable() { if (label != null) label.gameObject.SetActive(true); }

@@ -97,6 +97,11 @@ public class SkullBehavior : EnemyMovement
         {
             explosionCollider.SetActive(true);
         }
+        // Explosão: clarão, estouro, som e tremida
+        HitFx.Burst(transform.position, new Color(1f, 0.55f, 0.15f), 28, 7f, 4f);
+        BossFx.Shockwave(transform.position, explosionRadius, new Color(1f, 0.7f, 0.3f, 0.8f), 0.3f);
+        GameAudio.Explosion();
+        if (CinemachineShake.Instance != null) CinemachineShake.Instance.shakeCamera(5f, 0.3f);
 
         yield return WaitUnfrozen(explosionDelay);
 

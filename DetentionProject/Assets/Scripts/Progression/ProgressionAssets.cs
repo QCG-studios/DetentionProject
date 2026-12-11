@@ -45,6 +45,14 @@ public class ProgressionAssets : ScriptableObject
     [Header("Rainha: lacaio invocado na luta (Abelha Soldado)")]
     public GameObject queenMinionPrefab;
 
+    [Header("Preenchimento dos mapas (MapFill)")]
+    public GameObject krokaPrefab;
+    public GameObject gargoylePrefab;
+    public GameObject fireSkullPrefab;
+    public GameObject torchPrefab;
+    public GameObject chestPrefab;
+    public GameObject spikesPrefab;
+
     [Header("Sons de tiros e explosões (grupo SoundEffects do mixer)")]
     public UnityEngine.Audio.AudioMixerGroup sfxMixerGroup;
     public AudioClip shotSound;      // ferrões e projéteis dos inimigos/chefes

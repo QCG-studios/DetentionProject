@@ -1,37 +1,36 @@
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 using Cinemachine;
 
+/// <summary>
+/// Tremida de câmera. Vai diminuindo até parar, e uma tremida fraca não corta uma forte:
+/// 2 = golpe, 4 = inimigo morto, 7 = player atingido, mais que isso só para chefes.
+/// </summary>
 public class CinemachineShake : MonoBehaviour
 {
     public static CinemachineShake Instance { get; private set; }
-    private CinemachineVirtualCamera cinemachineVirtualCamera;
-    private float shakeTimer;
+
+    private CinemachineBasicMultiChannelPerlin noise;
+    private float intensity, duration, remaining;
 
     private void Awake() {
         Instance = this;
-     cinemachineVirtualCamera = GetComponent<CinemachineVirtualCamera>();
+        CinemachineVirtualCamera cam = GetComponent<CinemachineVirtualCamera>();
+        if (cam != null) noise = cam.GetCinemachineComponent<CinemachineBasicMultiChannelPerlin>();
     }
-    public void shakeCamera(float intensity, float time) {
-        CinemachineBasicMultiChannelPerlin cinemachineBasicMultiChannelPerlin =
-            cinemachineVirtualCamera.GetCinemachineComponent<CinemachineBasicMultiChannelPerlin>();
 
-        cinemachineBasicMultiChannelPerlin.m_AmplitudeGain = intensity;
-        shakeTimer = time;
+    private float Amplitude => remaining > 0f && duration > 0f ? intensity * (remaining / duration) : 0f;
+
+    public void shakeCamera(float newIntensity, float time) {
+        if (noise == null || time <= 0f || newIntensity < Amplitude) return;
+        intensity = newIntensity;
+        duration = remaining = time;
+        noise.m_AmplitudeGain = intensity;
     }
 
     private void Update()
     {
-        if (shakeTimer > 0)
-        {
-            shakeTimer -= Time.deltaTime;
-            if (shakeTimer <= 0f)
-            {
-                CinemachineBasicMultiChannelPerlin cinemachineBasicMultiChannelPerlin =
-            cinemachineVirtualCamera.GetCinemachineComponent<CinemachineBasicMultiChannelPerlin>();
-                cinemachineBasicMultiChannelPerlin.m_AmplitudeGain = 0f;
-            }
-        }
+        if (remaining <= 0f || noise == null) return;
+        remaining -= Time.deltaTime;
+        noise.m_AmplitudeGain = Amplitude;
     }
 }

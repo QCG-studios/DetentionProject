@@ -71,7 +71,7 @@ public class ProgressData
     public int aliceSlimeKills;
     public bool swordCutsceneSeen;
     public int lauraQuest;
-    public int lauraSlimeKills;
+    public int lauraSlimeKills;   // antigo: a missão contava slimes (hoje é buscar o pão de queijo)
     public int ronaldaQuest;
     public int ronaldaGargoyleKills;
     public int gabrielaStep;      // ver GabrielaStep
@@ -82,6 +82,12 @@ public class ProgressData
     public int marceloSlimeKills;
 
     public bool gameFinished;
+
+    // Baús: ids já abertos e o que eles deram (vida, fôlego e cargas de café a mais)
+    public System.Collections.Generic.List<string> openedChests = new System.Collections.Generic.List<string>();
+    public int bonusHealth;
+    public int bonusStamina;
+    public int bonusCoffee;
 
     // Pedras empurradas com o Núcleo do Golem
     public bool rocksPushedWest;
@@ -103,14 +109,13 @@ public class ProgressData
 public static class GameProgress
 {
     public const int AliceSlimes = 3;
-    public const int LauraSlimesNeeded = 8;
     public const int RonaldaGargoylesNeeded = 10;
     public const int OttonSlimes = 10;
     public const int MarceloSlimes = 4;
     public const int OrbsMax = 5;        // 3 da missão da Gabriela + 1 da Laura + 1 do Otton
     public const int OrbsFromGabriela = 3;
     /// <summary>Cargas máximas do café: 2 no começo, +1 por chefe do campus derrotado (como o frasco de Estus).</summary>
-    public static int CoffeeMaxCharges => 2 + (Data.golemDefeated ? 1 : 0) + (Data.queenBeeDefeated ? 1 : 0);
+    public static int CoffeeMaxCharges => 2 + (Data.golemDefeated ? 1 : 0) + (Data.queenBeeDefeated ? 1 : 0) + Data.bonusCoffee;
 
     private const string FileName = "progressData.json";
     private static ProgressData data;
@@ -150,6 +155,14 @@ public static class GameProgress
             data.hasCoffee = true;
             data.coffeeCharges = CoffeeMaxCharges;
         }
+
+        // O jogo foi fechado entre o chefe cair e o item aparecer: entrega o item que faltou
+        if (data.golemDefeated) data.hasGolemCore = true;
+        if (data.queenBeeDefeated) data.hasHoneyCrown = true;
+        if (data.directorDefeated) data.hasDragonSkull = true;
+        // Save do meio da missão antiga (contava slimes): o pão de queijo está na caverna, é só buscar
+        if (data.lauraQuest == QuestState.ReadyToTurnIn) data.hasCandyBag = true;
+        if (data.openedChests == null) data.openedChests = new System.Collections.Generic.List<string>();
     }
 
     public static void Save()
@@ -239,8 +252,30 @@ public static class GameProgress
         Save();
     }
 
-    /// <summary>Texto do objetivo principal, mostrado no HUD (TCC 3.4.18).</summary>
+    /// <summary>Objetivo mostrado no HUD: o principal, ou o da área (arena de chefe, tarefa logo ali).</summary>
     public static string CurrentObjective()
+    {
+        ProgressData d = Data;
+        switch (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name)
+        {
+            case nameof(Loader.Scene.GolemBattle):
+                return d.golemDefeated ? MainObjective() : "Derrote o Golem Guardião";
+            case nameof(Loader.Scene.QueenBeeBattle):
+                return d.queenBeeDefeated ? MainObjective() : "Derrote a Abelha Rainha";
+            case nameof(Loader.Scene.DirectorBattle):
+                return d.directorDefeated ? MainObjective() : "Derrote o Diretor";
+            case nameof(Loader.Scene.UndergroundDungeon):
+                if (CampusBossesDefeated && !d.directorDefeated) return "Atravesse o subsolo e enfrente o Diretor";
+                break;
+            case nameof(Loader.Scene.SlimeCave):
+                if (d.lauraQuest == QuestState.Active) return "Busque o pão de queijo da Laura no fundo da caverna";
+                break;
+        }
+        return MainObjective();
+    }
+
+    /// <summary>Objetivo principal da história (TCC 3.4.18).</summary>
+    public static string MainObjective()
     {
         ProgressData d = Data;
 
@@ -258,7 +293,7 @@ public static class GameProgress
         if (d.lauraQuest == QuestState.NotStarted)
             return "Vá ao Campus Leste e fale com a Laura";
         if (d.lauraQuest == QuestState.Active)
-            return $"Procure o pão de queijo da Laura na Caverna dos Slimes ({d.lauraSlimeKills}/{LauraSlimesNeeded} slimes)";
+            return "Busque o pão de queijo da Laura no fundo da Caverna dos Slimes (leste)";
         if (d.lauraQuest == QuestState.ReadyToTurnIn)
             return "Leve o pão de queijo de volta para a Laura (Campus Leste)";
 
@@ -269,7 +304,7 @@ public static class GameProgress
         if (!d.directorDefeated)
             return "Desça ao subsolo pela escada dos interiores da escola e enfrente o Diretor";
 
-        return "A escola está salva! Obrigado por jogar.";
+        return "A escola está salva!";
     }
 
     /// <summary>Linha extra com quests opcionais e itens.</summary>

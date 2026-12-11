@@ -73952,8 +73952,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 53f64515adf2fb248971b807b9171530, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  spawnPoint: 1
-  _mapToGo: 12
+  spawnPoint: 6
+  _mapToGo: 13
 --- !u!61 &7694680320426150047
 BoxCollider2D:
   m_ObjectHideFlags: 0

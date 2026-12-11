@@ -8,6 +8,11 @@ using UnityEngine;
 /// </summary>
 public class FightCamera : MonoBehaviour
 {
+    /// <summary>Enquadrando uma luta agora.</summary>
+    public static bool Active => count > 0;
+    private static int count;
+    private void Awake() => count++;
+
     private const float WideZoom = 7.6f, ReturnTime = 0.5f;
 
     private readonly List<CinemachineVirtualCamera> cams = new List<CinemachineVirtualCamera>();
@@ -52,6 +57,7 @@ public class FightCamera : MonoBehaviour
 
     private void OnDestroy()
     {
+        count--;
         foreach (CinemachineVirtualCamera cam in cams)
         {
             if (cam == null) continue;

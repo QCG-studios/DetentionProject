@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using DialogueGraph.Runtime;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 public class LineController : MonoBehaviour {
     public LineEntry Prefab;
@@ -11,6 +12,7 @@ public class LineController : MonoBehaviour {
     [SerializeField] private UIInputReader input;
     private int selectedIndex;
     private bool isActive;
+    private int openedFrame;
 
     /// <summary>Algumas cenas não tinham o leitor de input ligado; o NPCDialogue passa o dele.</summary>
     public UIInputReader Input
@@ -73,6 +75,7 @@ public class LineController : MonoBehaviour {
 
     public void Initialize(List<ConversationLine> lines) {
         isActive = true;
+        openedFrame = Time.frameCount;
         entries = new List<LineEntry>();
         for (var i = 0; i < lines.Count; i++) {
             var line = lines[i];
@@ -94,6 +97,9 @@ public class LineController : MonoBehaviour {
     }
 
     private void Update() {
-        if(!isActive) return;
+        // A mesma tecla que abre a conversa também escolhe a resposta
+        if (!HasEntries || Time.frameCount <= openedFrame + 1) return;
+        Keyboard k = Keyboard.current;
+        if (k != null && k.eKey.wasPressedThisFrame) SelectLine(selectedIndex);
     }
 }

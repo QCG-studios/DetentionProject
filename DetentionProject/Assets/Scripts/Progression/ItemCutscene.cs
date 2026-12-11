@@ -37,7 +37,8 @@ public class ItemCutscene : MonoBehaviour
             sprite = KeyItems.GetSprite(item),
             name = info.name,
             description = info.description,
-            effect = info.effect,
+            effect = info.effect + ((item == KeyItem.GolemCore || item == KeyItem.HoneyCrown) && GameProgress.Data.hasCoffee
+                ? "\nA caneca de café ganhou mais uma carga!" : ""),
             mechanic = MechanicTutorial.ForItem(item),
         }, source);
     }
@@ -116,7 +117,7 @@ public class ItemCutscene : MonoBehaviour
 
         ProgressionAssets assets = ProgressionAssets.Instance;
         if (assets != null && assets.itemGetSound != null)
-            AudioSource.PlayClipAtPoint(assets.itemGetSound, Camera.main != null ? Camera.main.transform.position : source, 0.8f);
+            GameSfx.Play(assets.itemGetSound, 0.8f, 1f, 1f);
 
         for (float t = 0; t < 1.1f; t += Time.deltaTime)
         {

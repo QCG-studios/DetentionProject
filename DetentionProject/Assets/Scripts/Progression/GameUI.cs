@@ -10,7 +10,7 @@ using UnityEngine.UI;
 /// UI da progressão.
 ///
 /// Usa os elementos que já existem no #Canvas de cada cena, para não duplicar nada:
-///  - Quests/Text (TMP)           -> objetivo atual
+///  - Quests/Text (TMP)           -> escondido (o painel de missões do GameUI fica no lugar)
 ///  - NpcContainer (Name/NpcText) -> falas das quests (mesma caixa dos diálogos do DialogueGraph)
 ///  - HudItems (Item1/Ammount)    -> caneca de café e cargas
 ///  - MainHud/ultimate_slot       -> aparece quando o player tem o Amuleto (bola de fogo)
@@ -48,6 +48,12 @@ public class GameUI : MonoBehaviour
 
     // objetivo / elementos da cena
     private bool objectiveVisible;
+    private RectTransform questPanel;
+    private CanvasGroup questGroup;
+    private RectTransform questIcon;
+    private TextMeshProUGUI questMain, questSide;
+    private string lastObjective;
+    private float questPulse;
     private TMP_Text sceneQuestText;
     private GameObject sceneQuests;
     private GameObject sceneHudItems;
@@ -86,12 +92,22 @@ public class GameUI : MonoBehaviour
     // aviso rápido
     private CanvasGroup toastGroup;
     private TextMeshProUGUI toastText;
+    private RectTransform toastBox;
     private Coroutine toastRoutine;
+    private readonly List<(string text, float duration, string tag)> toastQueue = new List<(string, float, string)>();
+    private string toastShown, toastTag;
+    private float toastHold, toastElapsed;
 
     // chefe
     private GameObject bossRoot;
     private Image bossFill;
+    private Image bossTrail;
+    private float bossTarget = 1f, bossTrailHold;
+    private bool bossFilling;
     private TextMeshProUGUI bossName;
+    private CanvasGroup bannerGroup;
+    private TextMeshProUGUI bannerTitle, bannerText;
+    private Coroutine bannerRoutine;
 
     // final, fade, cinema
     private CanvasGroup endingGroup;
@@ -119,6 +135,9 @@ public class GameUI : MonoBehaviour
     private TextMeshProUGUI walletName;
     private TextMeshProUGUI walletText;
     private TextMeshProUGUI walletHint;
+    private TextMeshProUGUI walletPage, walletTitle, walletStats;
+    private int walletTab;
+    private static readonly string[] WalletTabs = { "Itens", "Missões", "Controles" };
     private int walletIndex;
     private float walletPrevTimeScale = 1f;
     private PlayerInputReader walletPlayerInput;
@@ -130,7 +149,11 @@ public class GameUI : MonoBehaviour
     /// <summary>Algo modal aberto (o menu de pausa não deve abrir por cima).</summary>
     /// <summary>Conversa, tutorial ou cutscene de item (sem contar a Carteira).</summary>
     public static bool IsTalkingOrCutscene => (instance != null && (instance.IsDialogueOpen || instance.IsTutorialOpen)) || ItemCutscene.IsPlaying || DirectorIntro.IsPlaying;
-    public static bool IsAnyModalOpen => instance != null && (instance.IsWalletOpen || instance.IsDialogueOpen || instance.IsTutorialOpen || ItemCutscene.IsPlaying || DirectorIntro.IsPlaying);
+    public static bool IsAnyModalOpen => instance != null && (instance.IsWalletOpen || instance.IsDialogueOpen || instance.IsTutorialOpen || ItemCutscene.IsPlaying || DirectorIntro.IsPlaying || NPCDialogue.AnyInConversation);
+    /// <summary>Barras de cinema na tela.</summary>
+    public static bool LetterboxOn => instance != null && instance.letterboxTarget > 0f;
+    /// <summary>Alguma coisa está segurando os controles do player (conversa, cutscene, descanso, pausa, troca de cena).</summary>
+    public static bool ControlsHeld => IsAnyModalOpen || LetterboxOn || Cafeteria.IsResting || Loader.IsLoading || Time.timeScale == 0f;
 
     // =====================================================================
     // Construção
@@ -153,6 +176,7 @@ public class GameUI : MonoBehaviour
         uiAudio = gameObject.AddComponent<AudioSource>();
         uiAudio.playOnAwake = false;
         uiAudio.ignoreListenerPause = true;
+        if (ProgressionAssets.Instance != null) uiAudio.outputAudioMixerGroup = ProgressionAssets.Instance.sfxMixerGroup;
 
         Sprite toastFrame = CropSprite("Sprites/Hud/toast_button", new Rect(45, 11, 150, 52), 5);
 
@@ -166,6 +190,12 @@ public class GameUI : MonoBehaviour
         bossRoot = Rect("BossBar", transform, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero).gameObject;
         Image bossBack = AddImage(bossRoot, Color.white);
         bossBack.sprite = Resources.Load<Sprite>("Sprites/Hud/BossBarBackground");
+        RectTransform trailRt = Rect("Rastro", bossRoot.transform, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+        bossTrail = AddImage(trailRt.gameObject, new Color(1f, 0.85f, 0.6f, 0.9f));
+        bossTrail.sprite = Resources.Load<Sprite>("Sprites/Hud/BossLifeBar");
+        bossTrail.type = Image.Type.Filled;
+        bossTrail.fillMethod = Image.FillMethod.Horizontal;
+        bossTrail.fillOrigin = 0;
         RectTransform fillRt = Rect("Life", bossRoot.transform, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
         bossFill = AddImage(fillRt.gameObject, Color.white);
         bossFill.sprite = Resources.Load<Sprite>("Sprites/Hud/BossLifeBar");
@@ -176,8 +206,14 @@ public class GameUI : MonoBehaviour
         Place(bossName.rectTransform, new Vector2(0.5f, 0), new Vector2(0, 190), new Vector2(1100, 60)); // acima da barra (96..136)
         bossRoot.SetActive(false);
 
-        // Aviso rápido (moldura do toast_button), centro-alto: não briga com a caixa de diálogo nem com a barra do chefe
-        RectTransform toastRt = Rect("Toast", transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -170), new Vector2(1150, 150));
+        BuildQuestPanel();
+        BuildBanner();
+
+        // Aviso rápido (moldura do toast_button), embaixo: não cobre o chefe nem o objetivo
+        // (sobe quando a barra do chefe está na tela e espera as conversas acabarem)
+        RectTransform toastRt = Rect("Toast", transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, ToastLow), new Vector2(1150, 150));
+        toastBox = toastRt;
+        AddImage(Rect("Fundo", toastRt, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(-24, -24)).gameObject, new Color(0.03f, 0.02f, 0.06f, 0.72f));
         Image toastImg = AddImage(toastRt.gameObject, Color.white);
         SetPixelSprite(toastImg, toastFrame);
         toastGroup = toastRt.gameObject.AddComponent<CanvasGroup>();
@@ -261,12 +297,12 @@ public class GameUI : MonoBehaviour
         Place(title.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy + 250), new Vector2(1000, 64));
 
         Sprite slotFrame = CropSprite("Sprites/Hud/HudItem", new Rect(3, 3, 25, 24), 4);
-        const float slotW = 150f, slotH = 144f, gap = 22f;
+        const float slotW = 138f, slotH = 132f, gap = 16f;
         float width = WalletColumns * slotW + (WalletColumns - 1) * gap;
         for (int i = 0; i < KeyItems.Order.Length; i++)
         {
             int col = i % WalletColumns, row = i / WalletColumns;
-            Vector2 pos = new Vector2(-width / 2f + slotW / 2f + col * (slotW + gap), cy + 135 - row * (slotH + gap));
+            Vector2 pos = new Vector2(-width / 2f + slotW / 2f + col * (slotW + gap), cy + 118 - row * (slotH + gap));
             RectTransform s = Rect("Slot" + i, panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), pos, new Vector2(slotW, slotH));
             Image frame = AddImage(s.gameObject, Color.white);
             SetPixelSprite(frame, slotFrame, 6f);
@@ -290,6 +326,15 @@ public class GameUI : MonoBehaviour
         walletHint = Label("Hint", panel, "", 20, TextAlignmentOptions.Center);
         walletHint.color = new Color(1, 1, 1, 0.6f);
         Place(walletHint.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy - 246), new Vector2(1000, 24));
+
+        // Páginas: itens, missões e controles
+        walletPage = Label("Pagina", panel, "", 30, TextAlignmentOptions.TopLeft);
+        Place(walletPage.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy - 10), new Vector2(980, 400));
+        Fit(walletPage, 18, 30);
+        walletTitle = title;
+        walletStats = Label("Atributos", panel, "", 22, TextAlignmentOptions.Center);
+        walletStats.color = new Color(0.78f, 0.84f, 0.95f);
+        Place(walletStats.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy + 204), new Vector2(1000, 30));
 
         walletRoot.SetActive(false);
     }
@@ -434,13 +479,7 @@ public class GameUI : MonoBehaviour
             }
         }
 
-        if (sceneQuestText != null && !sceneQuestText.enableAutoSizing)
-        {
-            // Objetivos são mais longos que o texto original: reduz a fonte se precisar
-            sceneQuestText.fontSizeMax = sceneQuestText.fontSize;
-            sceneQuestText.fontSizeMin = Mathf.Min(18f, sceneQuestText.fontSize);
-            sceneQuestText.enableAutoSizing = true;
-        }
+        DarkenDialogueBox();
     }
 
     /// <summary>
@@ -482,7 +521,13 @@ public class GameUI : MonoBehaviour
     {
         if (!objectiveVisible) return;
         FindSceneElements();
-        if (sceneQuestText != null) sceneQuestText.text = GameProgress.CurrentObjective();
+        string objective = GameProgress.CurrentObjective();
+        if (objective != lastObjective)
+        {
+            if (!string.IsNullOrEmpty(lastObjective)) { questPulse = 1f; GameAudio.Objective(); }
+            lastObjective = objective;
+        }
+        LayoutQuestPanel(objective, GameProgress.SideInfo());
     }
 
     private void UpdateSceneHud()
@@ -492,7 +537,8 @@ public class GameUI : MonoBehaviour
         ProgressData d = GameProgress.Data;
         bool cutscene = letterTop.sizeDelta.y > 1f;
 
-        if (sceneQuests != null && sceneQuests.activeSelf == cutscene) sceneQuests.SetActive(!cutscene);
+        if (sceneQuests != null && sceneQuests.activeSelf) sceneQuests.SetActive(false); // o painel do GameUI fica no lugar
+        UpdateQuestPanel(cutscene);
 
         if (sceneHudItems != null)
         {
@@ -577,15 +623,18 @@ public class GameUI : MonoBehaviour
         liftedBox = null;
     }
 
+    private string dialogueSpeaker = "";
+
     private void ShowLine(string speaker, string line)
     {
+        if (speaker != null) dialogueSpeaker = speaker;
         if (sceneNpcContainer != null && sceneNpcText != null)
         {
             sceneNpcContainer.SetActive(true);
             LiftAboveLetterbox(sceneNpcContainer.transform as RectTransform);
             if (sceneNpcName != null && speaker != null) sceneNpcName.text = speaker;
             sceneNpcText.gameObject.SetActive(true);
-            sceneNpcText.text = line;
+            Typewriter.Play(sceneNpcText, line, speaker ?? dialogueSpeaker);
             fallbackDialogue.SetActive(false);
         }
         else
@@ -593,7 +642,7 @@ public class GameUI : MonoBehaviour
             fallbackDialogue.SetActive(true);
             LiftAboveLetterbox(fallbackDialogue.transform as RectTransform);
             if (speaker != null) fallbackName.text = speaker;
-            fallbackText.text = line;
+            Typewriter.Play(fallbackText, line, speaker ?? dialogueSpeaker);
         }
     }
 
@@ -601,6 +650,8 @@ public class GameUI : MonoBehaviour
     {
         if (!dialogueOpen || Time.frameCount == dialogueOpenedFrame) return;
         if (!AdvancePressed()) return;
+        // Primeiro completa a fala que está sendo escrita; depois avança
+        if (Typewriter.Finish(sceneNpcContainer != null && sceneNpcText != null ? sceneNpcText : fallbackText)) return;
 
         dialogueIndex++;
         if (dialogueIndex < dialogueLines.Count)
@@ -643,7 +694,6 @@ public class GameUI : MonoBehaviour
         tutorialTitle.text = title;
         tutorialText.text = text;
         tutorialHint.text = $"[{GamepadSupport.ContinueKey}]  continuar";
-        toastGroup.alpha = 0;
         tutorialRoot.SetActive(true);
     }
 
@@ -657,28 +707,68 @@ public class GameUI : MonoBehaviour
     // =====================================================================
     // Aviso rápido
     // =====================================================================
-    public void ShowMessage(string message, float duration = 3.5f)
+    private const float ToastLow = 70f, ToastAboveBoss = 235f;
+
+    /// <summary>
+    /// Mostra um aviso. Avisos seguidos entram numa fila curta (um não apaga o outro); com a mesma
+    /// etiqueta ("tag"), o novo troca o texto do anterior (contadores).
+    /// </summary>
+    public void ShowMessage(string message, float duration = 3.5f, string tag = null)
     {
-        if (toastRoutine != null) StopCoroutine(toastRoutine);
-        toastRoutine = StartCoroutine(ToastRoutine(message, duration));
+        if (toastRoutine != null && (message == toastShown || (tag != null && tag == toastTag)))
+        {
+            toastShown = toastText.text = message;
+            toastHold = toastElapsed + duration;
+            return;
+        }
+        for (int i = 0; i < toastQueue.Count; i++)
+            if (toastQueue[i].text == message || (tag != null && toastQueue[i].tag == tag))
+            {
+                toastQueue[i] = (message, duration, tag);
+                return;
+            }
+        toastQueue.Add((message, duration, tag));
+        if (toastRoutine == null) toastRoutine = StartCoroutine(ToastRoutine());
     }
 
-    private IEnumerator ToastRoutine(string message, float duration)
+    private bool ToastBlocked => dialogueOpen || IsTutorialOpen || IsWalletOpen || NPCDialogue.AnyInConversation;
+
+    private IEnumerator ToastRoutine()
     {
-        toastText.text = message;
-        for (float t = 0; t < 0.2f; t += Time.unscaledDeltaTime)
+        while (toastQueue.Count > 0)
         {
-            toastGroup.alpha = t / 0.2f;
-            yield return null;
+            while (ToastBlocked) yield return null; // a caixa de diálogo ocupa o mesmo lugar
+            var (text, duration, tag) = toastQueue[0];
+            toastQueue.RemoveAt(0);
+            toastShown = toastText.text = text;
+            toastTag = tag;
+            toastHold = duration;
+            toastElapsed = 0f;
+            toastBox.anchoredPosition = new Vector2(0, bossRoot.activeSelf ? ToastAboveBoss : ToastLow);
+            for (float t = 0; t < 0.2f; t += Time.unscaledDeltaTime)
+            {
+                toastGroup.alpha = t / 0.2f;
+                toastBox.localScale = Vector3.one * Mathf.Lerp(0.92f, 1f, t / 0.2f);
+                yield return null;
+            }
+            toastGroup.alpha = 1;
+            toastBox.localScale = Vector3.one;
+            while (toastElapsed < toastHold)
+            {
+                // Com outro aviso esperando, este fica só o bastante para ser lido
+                if (toastQueue.Count > 0 && toastElapsed > Mathf.Min(toastHold, 1.6f)) break;
+                if (ToastBlocked) break;
+                toastElapsed += Time.unscaledDeltaTime;
+                yield return null;
+            }
+            for (float t = 0; t < 0.3f; t += Time.unscaledDeltaTime)
+            {
+                toastGroup.alpha = 1 - t / 0.3f;
+                yield return null;
+            }
+            toastGroup.alpha = 0;
         }
-        toastGroup.alpha = 1;
-        yield return new WaitForSecondsRealtime(duration);
-        for (float t = 0; t < 0.4f; t += Time.unscaledDeltaTime)
-        {
-            toastGroup.alpha = 1 - t / 0.4f;
-            yield return null;
-        }
-        toastGroup.alpha = 0;
+        toastShown = toastTag = null;
         toastRoutine = null;
     }
 
@@ -688,7 +778,9 @@ public class GameUI : MonoBehaviour
     public void ShowBossBar(string name)
     {
         bossName.text = name;
-        SetBossHealth(1f);
+        bossTarget = 1f;
+        bossFill.fillAmount = bossTrail.fillAmount = 0f; // a barra enche na entrada
+        bossFilling = true;
         bossRoot.SetActive(true);
     }
 
@@ -696,7 +788,136 @@ public class GameUI : MonoBehaviour
     {
         // O preenchimento da Image é relativo à parte opaca do sprite (Unity desconta as margens
         // transparentes), então a fração entra direta. Compensar a margem deixava a barra em ~81% cheia.
-        bossFill.fillAmount = Mathf.Clamp01(normalized);
+        bossFilling = false;
+        bossTarget = Mathf.Clamp01(normalized);
+        bossFill.fillAmount = bossTarget;
+        bossTrailHold = 0.35f; // o rastro claro espera um instante e desce atrás
+    }
+
+    private void UpdateBossBar()
+    {
+        if (!bossRoot.activeSelf) return;
+        float dt = Time.unscaledDeltaTime;
+        if (bossFilling)
+        {
+            bossFill.fillAmount = bossTrail.fillAmount = Mathf.MoveTowards(bossFill.fillAmount, bossTarget, dt / 0.9f);
+            if (bossFill.fillAmount >= bossTarget) bossFilling = false;
+            return;
+        }
+        if (bossTrail.fillAmount < bossTarget) bossTrail.fillAmount = bossTarget;
+        if (bossTrailHold > 0f) bossTrailHold -= dt;
+        else bossTrail.fillAmount = Mathf.MoveTowards(bossTrail.fillAmount, bossTarget, dt * 0.45f);
+    }
+
+    /// <summary>Faixa larga na parte de baixo da tela, sem cobrir o chefe (chegada, fúria e queda de um chefe).</summary>
+    public void ShowBanner(string title, string subtitle, float duration = 2f)
+    {
+        if (bannerRoutine != null) StopCoroutine(bannerRoutine);
+        bannerRoutine = StartCoroutine(BannerRoutine(title, subtitle, duration));
+    }
+
+    private IEnumerator BannerRoutine(string title, string subtitle, float duration)
+    {
+        bannerTitle.text = title;
+        bannerText.text = subtitle;
+        for (float t = 0; t < duration; t += Time.unscaledDeltaTime)
+        {
+            bannerGroup.alpha = Mathf.Clamp01(Mathf.Min(t / 0.25f, (duration - t) / 0.5f));
+            bannerTitle.characterSpacing = Mathf.Lerp(-4f, 14f, 1f - Mathf.Pow(1f - t / duration, 3f));
+            yield return null;
+        }
+        bannerGroup.alpha = 0f;
+        bannerRoutine = null;
+    }
+
+    private void BuildBanner()
+    {
+        RectTransform r = Rect("Faixa", transform, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -215), new Vector2(0, 190));
+        AddImage(r.gameObject, new Color(0.02f, 0.01f, 0.04f, 0.62f));
+        bannerGroup = r.gameObject.AddComponent<CanvasGroup>();
+        bannerGroup.alpha = 0f;
+        bannerGroup.blocksRaycasts = false;
+        bannerTitle = Label("Titulo", r, "", 76, TextAlignmentOptions.Center);
+        bannerTitle.color = Highlight;
+        bannerTitle.enableWordWrapping = false;
+        Place(bannerTitle.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, 26), new Vector2(1700, 100));
+        bannerText = Label("Texto", r, "", 32, TextAlignmentOptions.Center);
+        Place(bannerText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, -52), new Vector2(1700, 50));
+    }
+
+    // =====================================================================
+    // Painel de missões (canto superior direito)
+    // =====================================================================
+    private const float QuestWidth = 590f;
+
+    private void BuildQuestPanel()
+    {
+        questPanel = Rect("Missoes", transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-28, -28), new Vector2(QuestWidth, 90));
+        AddImage(questPanel.gameObject, new Color(0.03f, 0.02f, 0.06f, 0.58f));
+        questGroup = questPanel.gameObject.AddComponent<CanvasGroup>();
+        questGroup.alpha = 0f;
+        questGroup.blocksRaycasts = false;
+        questIcon = Rect("Icone", questPanel, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0.5f, 0.5f), new Vector2(42, -42), new Vector2(50, 50));
+        Image icon = AddImage(questIcon.gameObject, Color.white);
+        icon.sprite = Resources.Load<Sprite>("Sprites/Hud/QuestIcon");
+        icon.preserveAspect = true;
+        questMain = Label("Objetivo", questPanel, "", 27, TextAlignmentOptions.TopLeft);
+        questSide = Label("Extras", questPanel, "", 21, TextAlignmentOptions.TopLeft);
+        questSide.color = new Color(0.78f, 0.84f, 0.95f);
+    }
+
+    private void LayoutQuestPanel(string objective, string side)
+    {
+        const float left = 82f, pad = 18f, textWidth = QuestWidth - left - 22f;
+        questMain.text = objective;
+        questSide.text = side;
+        bool hasSide = !string.IsNullOrEmpty(side);
+        float main = string.IsNullOrEmpty(objective) ? 0f : questMain.GetPreferredValues(objective, textWidth, 0f).y;
+        float extra = hasSide ? questSide.GetPreferredValues(side, textWidth, 0f).y : 0f;
+        RectTransform m = questMain.rectTransform, s = questSide.rectTransform;
+        m.anchorMin = m.anchorMax = m.pivot = s.anchorMin = s.anchorMax = s.pivot = new Vector2(0, 1);
+        m.anchoredPosition = new Vector2(left, -pad);
+        m.sizeDelta = new Vector2(textWidth, main);
+        s.anchoredPosition = new Vector2(left, -pad - main - (main > 0f ? 10f : 0f));
+        s.sizeDelta = new Vector2(textWidth, extra);
+        questPanel.sizeDelta = new Vector2(QuestWidth, Mathf.Max(84f, pad * 2f + main + (hasSide ? extra + 10f : 0f)));
+        questPanel.gameObject.SetActive(main + extra > 0f);
+    }
+
+    private void UpdateQuestPanel(bool hidden)
+    {
+        float dt = Time.unscaledDeltaTime;
+        bool show = objectiveVisible && !hidden && !IsWalletOpen && Time.timeScale != 0f;
+        questGroup.alpha = Mathf.MoveTowards(questGroup.alpha, show ? 1f : 0f, dt * 5f);
+        questPulse = Mathf.Max(0f, questPulse - dt * 0.9f);
+        // Objetivo novo: o painel dá um pulo e o texto brilha
+        float pop = questPulse > 0f ? Mathf.Sin(questPulse * Mathf.PI) : 0f;
+        questPanel.localScale = Vector3.one * (1f + pop * 0.06f);
+        questIcon.localScale = Vector3.one * (1f + pop * 0.5f);
+        questMain.color = Color.Lerp(Color.white, Highlight, questPulse);
+    }
+
+    /// <summary>Fundo mais escuro atrás do texto das conversas (a moldura da cena é quase transparente).</summary>
+    private void DarkenDialogueBox()
+    {
+        if (sceneNpcContainer == null) return;
+        Transform canvas = sceneNpcContainer.transform.parent;
+        Transform playerBox = canvas != null ? canvas.Find("PlayerContainer") : null;
+        foreach (Transform box in new[] { sceneNpcContainer.transform, playerBox })
+        {
+            if (box == null || box.Find("Escuro") != null) continue;
+            // A caixa visível é só a parte opaca do sprite (o quadro dele tem muita margem transparente)
+            Image frame = box.GetComponent<Image>();
+            if (frame == null || frame.sprite == null) continue;
+            Vector4 pad = UnityEngine.Sprites.DataUtility.GetPadding(frame.sprite);
+            Vector2 size = frame.sprite.rect.size;
+            const float border = 3f; // espessura da moldura, em pixels do sprite
+            Vector2 min = new Vector2((pad.x + border) / size.x, (pad.y + border) / size.y);
+            Vector2 max = new Vector2(1f - (pad.z + border) / size.x, 1f - (pad.w + border) / size.y);
+            RectTransform back = Rect("Escuro", box, min, max, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            AddImage(back.gameObject, new Color(0.03f, 0.02f, 0.06f, 0.6f));
+            back.SetAsFirstSibling();
+        }
     }
 
     public void HideBossBar() => bossRoot.SetActive(false);
@@ -767,12 +988,19 @@ public class GameUI : MonoBehaviour
         SetLetterbox(false);
         if (toastRoutine != null) StopCoroutine(toastRoutine);
         toastRoutine = null;
+        toastQueue.Clear();
+        toastShown = toastTag = null;
         toastGroup.alpha = 0;
+        if (bannerRoutine != null) StopCoroutine(bannerRoutine);
+        bannerRoutine = null;
+        bannerGroup.alpha = 0;
+        questGroup.alpha = 0;
+        lastObjective = null;
         endingGroup.alpha = 0;
         endingGroup.gameObject.SetActive(false);
         if (walletRoot != null) walletRoot.SetActive(false);
         if (tutorialRoot != null) tutorialRoot.SetActive(false);
-        fadeGroup.alpha = 0f;
+        if (!Loader.IsLoading) fadeGroup.alpha = 0f; // a troca de cena clareia a tela sozinha
         walletPlayerInput = null;
         Time.timeScale = 1f;
     }
@@ -790,7 +1018,15 @@ public class GameUI : MonoBehaviour
 
         if (WalletTogglePressed() || CancelPressed()) { CloseWallet(); return; }
 
-        Vector2 nav = NavInput();
+        int turn = PageInput();
+        if (turn != 0)
+        {
+            walletTab = (walletTab + turn + WalletTabs.Length) % WalletTabs.Length;
+            RefreshWallet();
+            if (ProgressionAssets.Instance != null) PlayUiSound(ProgressionAssets.Instance.uiMoveSound, 0.4f);
+        }
+
+        Vector2 nav = walletTab == 0 ? NavInput() : Vector2.zero;
         navCooldown -= Time.unscaledDeltaTime;
         if (nav != Vector2.zero && navCooldown <= 0f)
         {
@@ -812,8 +1048,8 @@ public class GameUI : MonoBehaviour
     private bool CanOpenWallet()
     {
         if (!objectiveVisible) return false;          // menus / loading
-        if (dialogueOpen || IsTutorialOpen || ItemCutscene.IsPlaying) return false;
-        if (Time.timeScale == 0f) return false;       // pausa
+        if (dialogueOpen || IsTutorialOpen || ItemCutscene.IsPlaying || NPCDialogue.AnyInConversation || Loader.IsLoading) return false;
+        if (Time.timeScale < 0.99f) return false;     // pausa, câmera lenta
         if (letterTop.sizeDelta.y > 1f) return false; // cutscene
         return true;
     }
@@ -826,7 +1062,6 @@ public class GameUI : MonoBehaviour
         walletPlayerInput = FindPlayerInput();
         if (walletPlayerInput != null) walletPlayerInput.DisablePlayerAction();
         walletRoot.SetActive(true);
-        toastGroup.alpha = 0; // o aviso aparecia através do painel
         RefreshWallet();
         ProgressionAssets assets = ProgressionAssets.Instance;
         if (assets != null) PlayUiSound(assets.walletOpenSound, 0.6f);
@@ -842,8 +1077,58 @@ public class GameUI : MonoBehaviour
         if (assets != null) PlayUiSound(assets.walletCloseSound, 0.6f);
     }
 
+    private static int PageInput()
+    {
+        Keyboard k = Keyboard.current;
+        if (k != null && k.qKey.wasPressedThisFrame) return -1;
+        if (k != null && k.eKey.wasPressedThisFrame) return 1;
+        Gamepad g = Gamepad.current;
+        if (g != null && g.leftShoulder.wasPressedThisFrame) return -1;
+        if (g != null && g.rightShoulder.wasPressedThisFrame) return 1;
+        return 0;
+    }
+
+    private void RefreshWalletTabs()
+    {
+        string tabs = "";
+        for (int i = 0; i < WalletTabs.Length; i++)
+            tabs += (i > 0 ? "     " : "") + (i == walletTab ? $"<color=#FFD95A>{WalletTabs[i]}</color>" : $"<color=#ffffff88>{WalletTabs[i]}</color>");
+        walletTitle.text = tabs;
+        bool items = walletTab == 0;
+        foreach (Image s in walletSlots) s.gameObject.SetActive(items);
+        walletName.gameObject.SetActive(items);
+        walletText.gameObject.SetActive(items);
+        walletStats.gameObject.SetActive(items);
+        walletPage.gameObject.SetActive(!items);
+
+        ProgressData d = GameProgress.Data;
+        GameObject player = GameObject.FindGameObjectWithTag("Player");
+        PlayerLife life = player != null ? player.GetComponent<PlayerLife>() : null;
+        PlayerStamina stamina = player != null ? player.GetComponent<PlayerStamina>() : null;
+        string stats = $"Dano da espada: {Sword.BaseDamage}";
+        if (life != null) stats = $"Vida: {life.CurrentHealth}/{life.MaxHealth}     " + stats;
+        if (stamina != null) stats += $"     Fôlego: {stamina.MaxStamina}";
+        if (d.hasCoffee) stats += $"     Café: {d.coffeeCharges}/{GameProgress.CoffeeMaxCharges}";
+        if (d.orbsOwned > 0) stats += $"     Orbes: {d.orbCharges}/{d.orbsOwned}";
+        walletStats.text = stats;
+
+        if (walletTab == 1)
+        {
+            string side = GameProgress.SideInfo();
+            walletPage.text = "<color=#FFD95A>Objetivo</color>\n" + GameProgress.MainObjective() +
+                              "\n\n<color=#FFD95A>Extras</color>\n" + (string.IsNullOrEmpty(side) ? "Nenhuma missão extra em andamento." : side);
+        }
+        else if (walletTab == 2)
+        {
+            walletPage.text = GamepadSupport.Prompt(
+                "W A S D: andar     Shift: correr     Espaço: esquivar\nClique: atacar (três golpes seguidos: o último é mais forte)\nE: interagir e conversar     F: beber café\nX: bola de fogo     Q: orbe azul\nTab / I: carteira     Esc: pausa",
+                $"Analógico esquerdo: andar     {GamepadSupport.South}: correr     {GamepadSupport.East}: esquivar\n{GamepadSupport.RightShoulder}: atacar (três golpes seguidos: o último é mais forte)\n{GamepadSupport.West}: interagir e conversar     {GamepadSupport.North}: beber café\n{GamepadSupport.RightTrigger}: bola de fogo     {GamepadSupport.LeftStick}: orbe azul\n{GamepadSupport.SelectButton}: carteira     {GamepadSupport.StartButton}: pausa");
+        }
+    }
+
     private void RefreshWallet()
     {
+        RefreshWalletTabs();
         for (int i = 0; i < KeyItems.Order.Length; i++)
         {
             KeyItem item = KeyItems.Order[i];
@@ -875,9 +1160,10 @@ public class GameUI : MonoBehaviour
             walletText.text = "<color=#aaaaaa>" + info.whereHint + "</color>";
         }
 
-        walletHint.text = GamepadSupport.UsingGamepad
-            ? $"D-pad: navegar     {GamepadSupport.East} / {GamepadSupport.SelectButton}: fechar"
-            : "Setas / WASD: navegar     Tab / I / Esc: fechar";
+        walletHint.text = walletTab != 0 ? GamepadSupport.Prompt("Q / E: página     Tab / Esc: fechar", $"{GamepadSupport.LeftShoulder} / {GamepadSupport.RightShoulder}: página     {GamepadSupport.East}: fechar")
+            : GamepadSupport.UsingGamepad
+            ? $"D-pad: navegar     {GamepadSupport.LeftShoulder} / {GamepadSupport.RightShoulder}: página     {GamepadSupport.East}: fechar"
+            : "Setas / WASD: navegar     Q / E: página     Tab / Esc: fechar";
     }
 
     // =====================================================================
@@ -888,6 +1174,7 @@ public class GameUI : MonoBehaviour
         UpdateDialogue();
         UpdateWallet();
         UpdateSceneHud();
+        UpdateBossBar();
     }
 
     private static PlayerInputReader FindPlayerInput()

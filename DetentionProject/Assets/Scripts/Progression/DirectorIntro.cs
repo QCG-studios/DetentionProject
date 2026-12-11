@@ -229,7 +229,7 @@ public class DirectorIntro : MonoBehaviour
             bool done = false;
             GameUI.Instance.ShowDialogue("Diretor", new List<string>
             {
-                "Você não deveria estar aqui, aluno.",
+                $"Você não deveria estar aqui, {QuestGiver.G("aluno", "aluna")}.",
                 "Derrotou a Rainha, derrotou o Golem... e ainda acha que vai sair impune?",
                 "A sua detenção começa agora!",
             }, () => done = true);

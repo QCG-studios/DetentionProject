@@ -116,6 +116,8 @@ public class PlayerMovement : MonoBehaviour
     private PlayerData loadedPlayer;
 
     private bool _isDodging = false;
+    /// <summary>Rolando: não toma dano nenhum.</summary>
+    public bool IsDodging => _isDodging;
     private bool _isRunning = false;
 
     [Header("Stamina")]
@@ -148,7 +150,7 @@ public class PlayerMovement : MonoBehaviour
             {
                 _playerAnimator.SetTrigger("Dodge");
                 StartCoroutine(DodgeRoll());
-                playerStamina.UpdateStamina(-25.0f);
+                playerStamina.UpdateStamina(-_dodgeStaminaCost);
             }
         }
     }
@@ -214,6 +216,11 @@ public class PlayerMovement : MonoBehaviour
                 float step = Mathf.Min(lungeTimeLeft, Time.fixedDeltaTime);
                 _playerRigidBody.MovePosition(_playerRigidBody.position + lungeVelocity * step);
                 lungeTimeLeft -= step;
+            }
+            else if (attackSpeedFactor < 1f && _playerDir != Vector2.zero)
+            {
+                // Sem avanço: dá para andar devagar enquanto bate
+                _playerRigidBody.MovePosition(_playerRigidBody.position + _playerDir * 5f * speedMultiplier * attackSpeedFactor * Time.fixedDeltaTime);
             }
             _playerAnimator.SetFloat(_horizontal, 0f);
             _playerAnimator.SetFloat(_vertical, 0f);
@@ -298,13 +305,20 @@ public class PlayerMovement : MonoBehaviour
 
         _playerRigidBody.AddForce(dodgeDirection * _dodgeDistance, ForceMode2D.Impulse);
 
+        DodgeGhosts.Play(GetComponent<SpriteRenderer>(), _dodgeDuration * 0.8f);
         yield return new WaitForSeconds(_dodgeDuration);
+
+        _isDodging = false;
+        // Morreu rolando: os controles ficam desligados até renascer
+        PlayerLife life = GetComponent<PlayerLife>();
+        if (life != null && life.IsDead) yield break;
 
         _playerRigidBody.velocity = Vector2.zero;
 
         _playerDir = Vector2.zero;
 
-        input.EnablePlayerAction();
+        // Uma conversa, cutscene ou troca de cena pode ter começado no meio da esquiva
+        if (!GameUI.ControlsHeld) input.EnablePlayerAction();
 
         PlayerData loadedPlayer = SaveManager.LoadPlayerData();
 
@@ -315,7 +329,6 @@ public class PlayerMovement : MonoBehaviour
                 activeWeapon.gameObject.SetActive(true);
             }
         }
-        _isDodging = false;
     }
 
     private void CreateDust() { 

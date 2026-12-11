@@ -44,9 +44,16 @@ public class QuestGiver : MonoBehaviour
         get
         {
             PlayerData p = SaveManager.LoadPlayerData();
-            if (p == null) return "novato";
+            if (p == null || string.IsNullOrEmpty(p.playerName)) return G("novato", "novata");
             return p.playerName == "Andre" ? "André" : p.playerName;
         }
+    }
+
+    /// <summary>Concorda com o personagem escolhido (André / Sofia).</summary>
+    public static string G(string masculine, string feminine)
+    {
+        PlayerData p = SaveManager.LoadPlayerData();
+        return p != null && p.playerName == "Sofia" ? feminine : masculine;
     }
 
     private void Say(string speaker, List<string> lines, System.Action onFinished = null)
@@ -59,12 +66,12 @@ public class QuestGiver : MonoBehaviour
         ProgressData d = GameProgress.Data;
         bool hasSword = GameProgress.HasSword;
 
-        if (d.aliceStep == AliceStep.NotStarted)
+        if (d.aliceStep == AliceStep.NotStarted && !hasSword)
         {
             // Tutorial: Alice apresenta a escola e os controles.
             Say("Alice", new List<string>
             {
-                $"Ei! Você é o aluno novo, né? Eu sou a Alice, do 3º ano. Prazer, {PlayerName}!",
+                $"Ei! Você é {G("o aluno novo", "a aluna nova")}, né? Eu sou a Alice, do 3º ano. Prazer, {PlayerName}!",
                 "Deixa eu te mostrar a escola. " + GamepadSupport.Prompt(
                     "Use W A S D para andar e segure Shift para correr.",
                     $"Use o analógico esquerdo para andar e segure {GamepadSupport.South} para correr."),
@@ -87,7 +94,8 @@ public class QuestGiver : MonoBehaviour
             return true;
         }
 
-        if (d.aliceStep == AliceStep.FindSword)
+        // (com a espada já na mão, vai direto para a conversa da espada)
+        if (d.aliceStep == AliceStep.FindSword || d.aliceStep == AliceStep.NotStarted)
         {
             Say("Alice", new List<string>
             {
@@ -133,7 +141,7 @@ public class QuestGiver : MonoBehaviour
             return true;
         }
 
-        Say("Alice", new List<string> { $"Como vai, {PlayerName}? " + GameProgress.CurrentObjective() + "." });
+        Say("Alice", new List<string> { $"Como vai, {PlayerName}?" });
         return true;
     }
 
@@ -146,18 +154,17 @@ public class QuestGiver : MonoBehaviour
                 Say("Laura", new List<string>
                 {
                     "Oi... você pode recuperar meu pão de queijo pra mim?",
-                    "Eu fugi dos slimes na caverna aqui do leste e um deles engoliu ele inteirinho!",
+                    "Eu fugi dos slimes na caverna aqui do leste e ele ficou lá no fundo!",
                     "Deve estar na Caverna dos Slimes. Estou com medo de ir lá de novo...",
                 }, () =>
                 {
                     d.lauraQuest = QuestState.Active;
-                    d.lauraSlimeKills = 0;
                     GameProgress.Save();
                 });
                 return true;
 
             case QuestState.Active:
-                Say("Laura", new List<string> { "Encontrou meu pão de queijo? Tenta derrotar os slimes da Caverna dos Slimes, um deles está com ele!" });
+                Say("Laura", new List<string> { "Encontrou meu pão de queijo? Ele ficou lá no fundo da Caverna dos Slimes!" });
                 return true;
 
             case QuestState.ReadyToTurnIn:
@@ -247,7 +254,7 @@ public class QuestGiver : MonoBehaviour
             Say("Bruno", new List<string>
             {
                 "Só queria um pudim...",
-                "Hm? Você é o aluno novo que está enfrentando aquelas coisas?",
+                $"Hm? Você é {G("o aluno novo", "a aluna nova")} que está enfrentando aquelas coisas?",
                 "Olha, achei isso jogado aqui no campus. Tem um nome gravado atrás: \"Laércio\".",
                 "Dizem que ele era um aluno piromante... sei lá. Fica com você, parece mais útil na sua mão.",
             }, () =>
@@ -267,7 +274,7 @@ public class QuestGiver : MonoBehaviour
         ProgressData d = GameProgress.Data;
         if (d.aliceStep != AliceStep.Done)
         {
-            Say("Gabriela", new List<string> { "Você é o aluno novo? Oi! Eu sou a Gabriela, do 1º ano.", "Dizem que o diretor sumiu... que medo." });
+            Say("Gabriela", new List<string> { $"Você é {G("o aluno novo", "a aluna nova")}? Oi! Eu sou a Gabriela, do 1º ano.", "Dizem que o diretor sumiu... que medo." });
             return true;
         }
 
@@ -276,7 +283,7 @@ public class QuestGiver : MonoBehaviour
             case GabrielaStep.NotStarted:
                 Say("Gabriela", new List<string>
                 {
-                    "Você é o aluno novo? Ai, que bom que apareceu alguém!",
+                    $"Você é {G("o aluno novo", "a aluna nova")}? Ai, que bom que apareceu alguém!",
                     "Meu irmão, o Marcelo, saiu pro Campus Leste pra ver o que estava acontecendo... e não voltou!",
                     "Eu estudo umas esferas de energia nas aulas de física. Elas explodem e afastam qualquer coisa que chegue perto.",
                     "Toma, vai te ajudar um pouco! Por favor, encontra o Marcelo...",
