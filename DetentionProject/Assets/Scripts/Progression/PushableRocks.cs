@@ -147,7 +147,7 @@ public class PushableRocks : MonoBehaviour
         bool near = player != null && Vector2.Distance(blocker.bounds.ClosestPoint(player.position), player.position) < 1.2f;
         bool canPush = near && GameProgress.Data.hasGolemCore;
         if (prompt.gameObject.activeSelf != canPush) prompt.gameObject.SetActive(canPush);
-        if (canPush) prompt.text = $"[{GamepadSupport.InteractKey}] Empurrar";
+        if (canPush) prompt.text = "Empurrar";
     }
 
     private void SetInput(PlayerInputReader newInput)

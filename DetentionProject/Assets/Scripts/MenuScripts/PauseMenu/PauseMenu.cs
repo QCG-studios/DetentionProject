@@ -88,11 +88,15 @@ public class PauseMenu : MonoBehaviour
         PlayerLife life = p != null ? p.GetComponent<PlayerLife>() : null;
         if (life != null && life.IsDead) return;
 
-        if (optionsPanel.activeSelf)
-        {
-            return;
-        }
+        // A pausa agora é o menu do jogo (abas Itens, Missões, Opções e Sistema)
+        if (GameMenu.IsOpen) return;
+        if (GameUI.Instance.CanOpenMenu()) GameMenu.Open(GameMenu.CurrentTab);
+        return;
+    }
 
+    /// <summary>Pausa antiga (painel do #Canvas), não é mais aberta.</summary>
+    private void ToggleOldPauseMenu()
+    {
         bool isActive = pauseMenuUI.activeSelf;
         pauseMenuUI.SetActive(!isActive);
 

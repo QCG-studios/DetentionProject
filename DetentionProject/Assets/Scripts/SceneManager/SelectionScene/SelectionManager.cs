@@ -6,7 +6,8 @@ using UnityEngine.UI;
 /// <summary>
 /// Seleção de personagem (TCC 3.2.1: André à esquerda, Sofia à direita).
 /// Monta a tela em tempo de execução sobre o fundo da cena: título, os dois personagens
-/// lado a lado com o nome, seta e destaque no escolhido e as teclas na parte de baixo.
+/// lado a lado em cartões de madeira com o nome numa placa; o escolhido fica em vermelho, com
+/// contorno branco, um losango em cima e a animação de idle de lado. Nenhuma tecla aparece na tela.
 /// Teclado (A/D, setas), controle (analógico/D-pad) e mouse (passar por cima e clicar).
 /// </summary>
 public class SelectionsManager : MonoBehaviour
@@ -31,16 +32,17 @@ public class SelectionsManager : MonoBehaviour
         public Image image;
         public TextMeshProUGUI label;
         public float scale = 1f;
+        public Image back;
+        public GameObject outline;
+        public Sprite[] idle;
     }
 
     private Card andre, sofia;
     private RectTransform arrow;
-    private TextMeshProUGUI hint;
     private int selected = -1;        // -1 = André, 1 = Sofia
     private bool choosing;
     private float chooseTime;
     private Vector2 lastMouse;
-    private bool lastGamepad;
 
     private void Start()
     {
@@ -53,6 +55,7 @@ public class SelectionsManager : MonoBehaviour
                 if (c.gameObject.scene == gameObject.scene && c.isRootCanvas) { canvas = c; break; }
         if (canvas == null) { enabled = false; return; }
         RectTransform canvasRt = canvas.transform as RectTransform;
+        MainMenuSkin.FitCanvas(canvas);
 
         // Os painéis antigos (brilho roxo deslizando) dão lugar aos cartões
         foreach (CanvasGroup g in new[] { rightImageCanvasGroup, leftImageCanvasGroup })
@@ -64,25 +67,16 @@ public class SelectionsManager : MonoBehaviour
             if (glow != null) glow.enabled = false;
         }
 
-        andre = BuildCard(canvasRt, andreSprite, "André", "Andre", -380f);
-        sofia = BuildCard(canvasRt, sofiaSprite, "Sofia", "Sofia", 380f);
+        andre = BuildCard(canvasRt, andreSprite, "André", "Andre", -300f);
+        sofia = BuildCard(canvasRt, sofiaSprite, "Sofia", "Sofia", 300f);
 
-        TextMeshProUGUI title = Text(canvasRt, "Escolha seu personagem", 64, Highlight);
-        Place(title.rectTransform, new Vector2(0, 360), new Vector2(1400, 100));
+        UiKit.OrnamentTitle(canvasRt, "Escolha seu personagem", new Vector2(0, 390), 56, UiKit.Gold2, 200);
 
-        // Seta apontando para o escolhido (triângulo em pixel art; a fonte não tem o caractere)
-        GameObject arrowGo = new GameObject("Seta", typeof(RectTransform));
-        arrow = arrowGo.GetComponent<RectTransform>();
-        arrow.SetParent(canvasRt, false);
-        Place(arrow, Vector2.zero, new Vector2(56, 40));
-        Image arrowImg = arrowGo.AddComponent<Image>();
-        arrowImg.sprite = ArrowSprite();
-        arrowImg.color = Highlight;
-        arrowImg.raycastTarget = false;
+        // Losango em cima do cartão escolhido
+        arrow = UiKit.Diamond(canvasRt, Vector2.zero, 56).rectTransform;
 
-        hint = Text(canvasRt, "", 30, new Color(1f, 1f, 1f, 0.8f));
-        Place(hint.rectTransform, new Vector2(0, -420), new Vector2(1700, 60));
-        UpdateHint();
+        TextMeshProUGUI version = UiKit.Text(canvasRt, "versão " + Application.version, 24, UiKit.Muted, TextAlignmentOptions.BottomRight);
+        UiKit.Place(version.rectTransform, new Vector2(-40, 30), new Vector2(400, 40), new Vector2(1, 0), new Vector2(1, 0));
     }
 
     private static Sprite ArrowSprite()
@@ -114,7 +108,13 @@ public class SelectionsManager : MonoBehaviour
         GameObject root = new GameObject(displayName + " (cartão)", typeof(RectTransform));
         c.root = root.GetComponent<RectTransform>();
         c.root.SetParent(canvas, false);
-        Place(c.root, new Vector2(x, 20), new Vector2(420, 520));
+        Place(c.root, new Vector2(x, -20), new Vector2(460, 600));
+        c.back = UiKit.Background(c.root, UiKit.Wood);
+        UiKit.Frame(c.root, UiKit.Gold);
+        RectTransform sel = UiKit.Stretch(UiKit.Rect("Selecao", c.root));
+        UiKit.Outline(sel, Color.white);
+        c.outline = sel.gameObject;
+        c.idle = IdleFrames(id);
 
         if (sprite != null)
         {
@@ -123,14 +123,28 @@ public class SelectionsManager : MonoBehaviour
             c.sprite = sprite.rectTransform;
             c.sprite.SetParent(c.root, false);
             c.sprite.anchorMin = c.sprite.anchorMax = c.sprite.pivot = new Vector2(0.5f, 0.5f);
-            c.sprite.anchoredPosition = new Vector2(0, 40);
-            c.sprite.sizeDelta = new Vector2(360, 360);
+            c.sprite.anchoredPosition = new Vector2(0, -2);
+            c.sprite.sizeDelta = new Vector2(620, 620);
             sprite.preserveAspect = true;
+            // Os dois olham para o meio da tela (o desenho de lado olha para a direita)
+            c.sprite.localScale = new Vector3(x > 0 ? -1f : 1f, 1f, 1f);
+            if (c.idle.Length > 0) sprite.sprite = c.idle[0];
         }
 
-        c.label = Text(c.root, displayName, 52, Color.white);
-        Place(c.label.rectTransform, new Vector2(0, -150), new Vector2(420, 80));
+        RectTransform plate = UiKit.Panel("Placa", c.root, new Vector2(0, -222), new Vector2(300, 84), UiKit.Wood2);
+        c.label = Text(plate, displayName, 44, UiKit.Cream);
+        UiKit.Stretch(c.label.rectTransform);
         return c;
+    }
+
+    /// <summary>Quadros da animação de idle de lado (a linha de 48x48 em y = 384 da folha do personagem).</summary>
+    private static Sprite[] IdleFrames(string id)
+    {
+        var list = new System.Collections.Generic.List<Sprite>();
+        foreach (Sprite s in Resources.LoadAll<Sprite>("Sprites/Players/" + id))
+            if (Mathf.Approximately(s.rect.y, 384f) && Mathf.Approximately(s.rect.height, 48f)) list.Add(s);
+        list.Sort((a, b) => a.rect.x.CompareTo(b.rect.x));
+        return list.ToArray();
     }
 
     private TextMeshProUGUI Text(RectTransform parent, string text, float size, Color color)
@@ -176,14 +190,12 @@ public class SelectionsManager : MonoBehaviour
         }
 
         ReadSelection(out bool mouseOverSelected);
-        if (lastGamepad != GamepadSupport.UsingGamepad) UpdateHint();
 
         Animate(andre, selected < 0);
         Animate(sofia, selected > 0);
 
         Card current = selected < 0 ? andre : sofia;
-        float bob = Mathf.Sin(Time.unscaledTime * 4f) * 8f;
-        arrow.anchoredPosition = current.root.anchoredPosition + new Vector2(0, 270 + bob);
+        arrow.anchoredPosition = current.root.anchoredPosition + new Vector2(0, 300f * current.scale);
 
         if (ConfirmPressed(mouseOverSelected))
         {
@@ -195,18 +207,19 @@ public class SelectionsManager : MonoBehaviour
 
     private void Animate(Card c, bool on)
     {
-        float target = on ? 1.15f : 0.9f;
+        float target = on ? 1f : 0.96f;
         c.scale = Mathf.Lerp(c.scale, target, Time.unscaledDeltaTime * 10f);
         c.root.localScale = Vector3.one * c.scale;
-        Color tint = on ? Color.white : Dim;
-        if (c.image != null) c.image.color = Color.Lerp(c.image.color, new Color(tint.r, tint.g, tint.b, on ? 1f : 0.55f), Time.unscaledDeltaTime * 10f);
-        c.label.color = Color.Lerp(c.label.color, on ? Highlight : new Color(Dim.r, Dim.g, Dim.b, 0.8f), Time.unscaledDeltaTime * 10f);
-        if (c.sprite != null)
+        c.back.color = on ? UiKit.Red : UiKit.Alpha(UiKit.Wood, 0.8f);
+        if (c.outline.activeSelf != on) c.outline.SetActive(on);
+        float tint = on ? 1f : 0.55f;
+        if (c.image != null)
         {
-            // O escolhido "respira" (sobe e desce de leve)
-            float y = on ? 40 + Mathf.Sin(Time.unscaledTime * 3f) * 6f : 40;
-            c.sprite.anchoredPosition = new Vector2(0, Mathf.Lerp(c.sprite.anchoredPosition.y, y, Time.unscaledDeltaTime * 12f));
+            c.image.color = new Color(tint, tint, tint, 1f);
+            // Só o escolhido anima (idle de lado, 12 quadros por segundo, como no jogo)
+            if (c.idle.Length > 0) c.image.sprite = c.idle[on ? (int)(Time.unscaledTime * 12f) % c.idle.Length : 0];
         }
+        c.label.color = on ? UiKit.Gold2 : UiKit.Muted;
     }
 
     /// <summary>Teclado/controle trocam com esquerda/direita; o mouse escolhe o cartão em que está por cima.</summary>
@@ -260,13 +273,6 @@ public class SelectionsManager : MonoBehaviour
         return g != null && g.buttonEast.wasPressedThisFrame;
     }
 
-    private void UpdateHint()
-    {
-        lastGamepad = GamepadSupport.UsingGamepad;
-        hint.text = GamepadSupport.Prompt(
-            "A / D ou setas: escolher     Enter ou clique: confirmar     Esc: voltar",
-            $"Analógico: escolher     {GamepadSupport.South}: confirmar     {GamepadSupport.East}: voltar");
-    }
 
     private void Load(string playerName)
     {

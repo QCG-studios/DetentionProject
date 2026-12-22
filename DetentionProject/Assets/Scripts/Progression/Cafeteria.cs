@@ -265,7 +265,7 @@ public class Cafeteria : MonoBehaviour
             inRange = near;
             prompt.gameObject.SetActive(near);
         }
-        if (inRange) prompt.text = $"[{GamepadSupport.InteractKey}] Descansar";
+        if (inRange) prompt.text = "Descansar";
     }
 
     private void SetInput(PlayerInputReader newInput)

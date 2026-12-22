@@ -58,9 +58,16 @@ public class MainMenuManager : MonoBehaviour
         {
             confirmUntil = Time.unscaledTime + 4f;
             GameObject selected = UnityEngine.EventSystems.EventSystem.current != null ? UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject : null;
+            // Janela de confirmação do menu novo; sem ela, pergunta no próprio botão
+            if (MainMenuSkin.Confirm(StartNewGame)) { confirmUntil = 0f; return; }
             TMPro.TMP_Text label = selected != null ? selected.GetComponentInChildren<TMPro.TMP_Text>() : null;
             if (label != null) { StartCoroutine(AskConfirmation(label)); return; }
         }
+        StartNewGame();
+    }
+
+    private void StartNewGame()
+    {
         GameAudio.Confirm();
         Loader.Load(Loader.Scene.PlayerSelection);
     }

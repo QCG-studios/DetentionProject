@@ -128,24 +128,9 @@ public class GameUI : MonoBehaviour
     private TextMeshProUGUI tutorialText;
     private TextMeshProUGUI tutorialHint;
 
-    // carteira
-    private GameObject walletRoot;
-    private readonly List<Image> walletSlots = new List<Image>();
-    private readonly List<Image> walletIcons = new List<Image>();
-    private TextMeshProUGUI walletName;
-    private TextMeshProUGUI walletText;
-    private TextMeshProUGUI walletHint;
-    private TextMeshProUGUI walletPage, walletTitle, walletStats;
-    private int walletTab;
-    private static readonly string[] WalletTabs = { "Itens", "Missões", "Controles" };
-    private int walletIndex;
-    private float walletPrevTimeScale = 1f;
-    private PlayerInputReader walletPlayerInput;
-    private float navCooldown;
-    private const int WalletColumns = 4;
-
     public bool IsDialogueOpen => dialogueOpen;
-    public bool IsWalletOpen => walletRoot != null && walletRoot.activeSelf;
+    /// <summary>Menu do jogo aberto (abas Itens, Missões, Opções, Sistema).</summary>
+    public bool IsWalletOpen => GameMenu.IsOpen;
     /// <summary>Algo modal aberto (o menu de pausa não deve abrir por cima).</summary>
     /// <summary>Conversa, tutorial ou cutscene de item (sem contar a Carteira).</summary>
     public static bool IsTalkingOrCutscene => (instance != null && (instance.IsDialogueOpen || instance.IsTutorialOpen)) || ItemCutscene.IsPlaying || DirectorIntro.IsPlaying;
@@ -169,8 +154,8 @@ public class GameUI : MonoBehaviour
         // Mesmas configurações do #Canvas do jogo
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920, 1080);
-        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-        scaler.matchWidthOrHeight = 0f;
+        // "Expand": a área de 1920x1080 sempre cabe inteira (telas 16:10, ultrawide...)
+        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
         scaler.referencePixelsPerUnit = 100;
 
         uiAudio = gameObject.AddComponent<AudioSource>();
@@ -202,8 +187,19 @@ public class GameUI : MonoBehaviour
         bossFill.type = Image.Type.Filled;
         bossFill.fillMethod = Image.FillMethod.Horizontal;
         bossFill.fillOrigin = 0;
-        bossName = Label("Name", bossRoot.transform, "", 34, TextAlignmentOptions.Bottom);
-        Place(bossName.rectTransform, new Vector2(0.5f, 0), new Vector2(0, 190), new Vector2(1100, 60)); // acima da barra (96..136)
+        bossBack.color = UiKit.Wood2;
+        // Moldura dourada e um losango em cada ponta da barra (a barra ocupa x 46..195, y 118..123 do sprite)
+        RectTransform frameRt = Rect("Moldura", bossRoot.transform, new Vector2(46f / 240f, 12f / 135f), new Vector2(195f / 240f, 17f / 135f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+        frameRt.offsetMin = new Vector2(-6, -6);
+        frameRt.offsetMax = new Vector2(6, 6);
+        UiKit.Outline(UiKit.Stretch(UiKit.Rect("Borda", frameRt)), UiKit.Gold, 4f, 0f);
+        UiKit.Diamond(frameRt, new Vector2(-frameRt.rect.width / 2f, 0), 44).rectTransform.anchorMin = new Vector2(0, 0.5f);
+        UiKit.Diamond(frameRt, Vector2.zero, 44).rectTransform.anchorMin = new Vector2(1, 0.5f);
+        foreach (Image d in frameRt.GetComponentsInChildren<Image>())
+            if (d.name == "Losango") { RectTransform dr = d.rectTransform; dr.anchorMax = dr.anchorMin; dr.anchoredPosition = Vector2.zero; }
+        bossName = Label("Name", bossRoot.transform, "", 46, TextAlignmentOptions.Center);
+        Place(bossName.rectTransform, new Vector2(0.5f, 0), new Vector2(0, 182), new Vector2(1100, 60)); // acima da barra (96..136)
+        bossName.color = UiKit.Gold2;
         bossRoot.SetActive(false);
 
         BuildQuestPanel();
@@ -213,18 +209,19 @@ public class GameUI : MonoBehaviour
         // (sobe quando a barra do chefe está na tela e espera as conversas acabarem)
         RectTransform toastRt = Rect("Toast", transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, ToastLow), new Vector2(1150, 150));
         toastBox = toastRt;
-        AddImage(Rect("Fundo", toastRt, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(-24, -24)).gameObject, new Color(0.03f, 0.02f, 0.06f, 0.72f));
-        Image toastImg = AddImage(toastRt.gameObject, Color.white);
-        SetPixelSprite(toastImg, toastFrame);
+        UiKit.Background(toastRt, UiKit.Alpha(UiKit.Wood, 0.92f));
+        UiKit.Frame(toastRt, UiKit.Gold);
         toastGroup = toastRt.gameObject.AddComponent<CanvasGroup>();
         toastGroup.alpha = 0;
         toastText = Label("Text", toastRt, "", 30, TextAlignmentOptions.Center);
+        toastText.color = UiKit.Cream;
         Stretch(toastText.rectTransform, new Vector2(45, 24), new Vector2(-45, -24));
         Fit(toastText, 18, 30);
 
         // Caixa de diálogo reserva (só se a cena não tiver o NpcContainer do #Canvas)
         RectTransform fd = Rect("DialogueFallback", transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 60), new Vector2(1500, 300));
-        SetPixelSprite(AddImage(fd.gameObject, Color.white), toastFrame);
+        UiKit.Background(fd, UiKit.Alpha(UiKit.Wood, 0.9f));
+        UiKit.Frame(fd, UiKit.Gold);
         fallbackName = Label("Name", fd, "", 36, TextAlignmentOptions.TopLeft);
         Stretch(fallbackName.rectTransform, new Vector2(50, 220), new Vector2(-50, -30));
         fallbackText = Label("Text", fd, "", 32, TextAlignmentOptions.TopLeft);
@@ -233,12 +230,11 @@ public class GameUI : MonoBehaviour
         fallbackDialogue = fd.gameObject;
         fallbackDialogue.SetActive(false);
 
-        BuildWallet();
-
         // Tutorial de mecânica (moldura do toast_button), logo acima da barra de cinema de baixo:
         // o personagem fica visível no meio da tela fazendo a demonstração
         RectTransform tr = Rect("Tutorial", transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 145), new Vector2(1150, 300));
-        SetPixelSprite(AddImage(tr.gameObject, Color.white), toastFrame);
+        UiKit.Background(tr, UiKit.Alpha(UiKit.Wood, 0.94f));
+        UiKit.Frame(tr, UiKit.Gold);
         RectTransform keyRt = Rect("Key", tr, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(150, 10), new Vector2(150, 150));
         tutorialKey = AddImage(keyRt.gameObject, Color.white);
         tutorialKey.preserveAspect = true;
@@ -248,7 +244,7 @@ public class GameUI : MonoBehaviour
         tutorialKeyLabel.enableWordWrapping = false;
         tutorialKeyLabel.color = Highlight;
         tutorialTitle = Label("Title", tr, "", 40, TextAlignmentOptions.TopLeft);
-        tutorialTitle.color = Highlight;
+        tutorialTitle.color = UiKit.Gold2;
         Stretch(tutorialTitle.rectTransform, new Vector2(270, 200), new Vector2(-50, -36));
         tutorialText = Label("Text", tr, "", 28, TextAlignmentOptions.TopLeft);
         Stretch(tutorialText.rectTransform, new Vector2(270, 50), new Vector2(-50, -100));
@@ -276,67 +272,6 @@ public class GameUI : MonoBehaviour
         fadeGroup.alpha = 0;
         fadeGroup.blocksRaycasts = false;
 
-        GamepadSupport.OnDeviceChanged += () => { if (IsWalletOpen) RefreshWallet(); };
-    }
-
-    /// <summary>Carteira no mesmo estilo do painel de Opções da pausa.</summary>
-    private void BuildWallet()
-    {
-        RectTransform root = Rect("Wallet", transform, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
-        AddImage(root.gameObject, new Color(0, 0, 0, 0.55f));
-        walletRoot = root.gameObject;
-
-        // Mesmo sprite e tamanho do painel "Options" do #Canvas (1500 x 843,75)
-        RectTransform panel = Rect("Panel", root, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1500, 843.75f));
-        Image panelImg = AddImage(panel.gameObject, Color.white);
-        panelImg.sprite = Resources.Load<Sprite>("Sprites/Hud/PauseMenu_Opened");
-
-        // A moldura do sprite ocupa 178x96 px centrada 3,5 px acima do meio -> área útil 1112 x 600
-        const float cy = 22f;
-        TextMeshProUGUI title = Label("Title", panel, "Carteira", 52, TextAlignmentOptions.Center);
-        Place(title.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy + 250), new Vector2(1000, 64));
-
-        Sprite slotFrame = CropSprite("Sprites/Hud/HudItem", new Rect(3, 3, 25, 24), 4);
-        const float slotW = 138f, slotH = 132f, gap = 16f;
-        float width = WalletColumns * slotW + (WalletColumns - 1) * gap;
-        for (int i = 0; i < KeyItems.Order.Length; i++)
-        {
-            int col = i % WalletColumns, row = i / WalletColumns;
-            Vector2 pos = new Vector2(-width / 2f + slotW / 2f + col * (slotW + gap), cy + 118 - row * (slotH + gap));
-            RectTransform s = Rect("Slot" + i, panel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), pos, new Vector2(slotW, slotH));
-            Image frame = AddImage(s.gameObject, Color.white);
-            SetPixelSprite(frame, slotFrame, 6f);
-            walletSlots.Add(frame);
-
-            RectTransform iconRt = Rect("Icon", s, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
-            iconRt.offsetMin = new Vector2(30, 30);
-            iconRt.offsetMax = new Vector2(-30, -30);
-            Image icon = AddImage(iconRt.gameObject, Color.white);
-            icon.preserveAspect = true;
-            walletIcons.Add(icon);
-        }
-
-        walletName = Label("Name", panel, "", 36, TextAlignmentOptions.Center);
-        walletName.color = Highlight;
-        Place(walletName.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy - 134), new Vector2(1000, 44));
-        Fit(walletName, 24, 36);
-        walletText = Label("Text", panel, "", 26, TextAlignmentOptions.Top);
-        Place(walletText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy - 192), new Vector2(1000, 62));
-        Fit(walletText, 16, 26);
-        walletHint = Label("Hint", panel, "", 20, TextAlignmentOptions.Center);
-        walletHint.color = new Color(1, 1, 1, 0.6f);
-        Place(walletHint.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy - 246), new Vector2(1000, 24));
-
-        // Páginas: itens, missões e controles
-        walletPage = Label("Pagina", panel, "", 30, TextAlignmentOptions.TopLeft);
-        Place(walletPage.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy - 10), new Vector2(980, 400));
-        Fit(walletPage, 18, 30);
-        walletTitle = title;
-        walletStats = Label("Atributos", panel, "", 22, TextAlignmentOptions.Center);
-        walletStats.color = new Color(0.78f, 0.84f, 0.95f);
-        Place(walletStats.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, cy + 204), new Vector2(1000, 30));
-
-        walletRoot.SetActive(false);
     }
 
     // =====================================================================
@@ -454,6 +389,9 @@ public class GameUI : MonoBehaviour
                         sceneCoffeeAmount = t.GetComponentInChildren<TMP_Text>(true);
                         Transform icon = t.Find("Item1/Image");
                         if (icon != null) sceneCoffeeIcon = icon.GetComponent<Image>();
+                        // Moldura do café (o sprite HudItem; em algumas cenas fica no filho): borda dourada, fundo de madeira
+                        foreach (Image frame in t.GetComponentsInChildren<Image>(true))
+                            if (frame.sprite != null && frame.sprite.name == "HudItem") frame.color = UiKit.Gold;
                         break;
                     case "ultimate_slot":
                         sceneUltimateSlot = t.gameObject;
@@ -693,7 +631,7 @@ public class GameUI : MonoBehaviour
         tutorialKeyLabel.text = keyIcon == null ? keyLabel : "";
         tutorialTitle.text = title;
         tutorialText.text = text;
-        tutorialHint.text = $"[{GamepadSupport.ContinueKey}]  continuar";
+        tutorialHint.text = ""; // nenhum controle escrito na tela
         tutorialRoot.SetActive(true);
     }
 
@@ -778,6 +716,15 @@ public class GameUI : MonoBehaviour
     public void ShowBossBar(string name)
     {
         bossName.text = name;
+        // Losangos e linhas em volta do nome
+        Transform oldTitle = bossRoot.transform.Find("Ornamento");
+        if (oldTitle != null) Destroy(oldTitle.gameObject);
+        RectTransform orn = Rect("Ornamento", bossRoot.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0.5f), new Vector2(0, 182), new Vector2(10, 60));
+        float w = bossName.GetPreferredValues(name).x;
+        UiKit.Diamond(orn, new Vector2(-w / 2 - 22, 0), 26);
+        UiKit.Diamond(orn, new Vector2(w / 2 + 22, 0), 26);
+        UiKit.Line(orn, new Vector2(-w / 2 - 44 - 130, 0), 260, UiKit.Gold);
+        UiKit.Line(orn, new Vector2(w / 2 + 44 + 130, 0), 260, UiKit.Gold);
         bossTarget = 1f;
         bossFill.fillAmount = bossTrail.fillAmount = 0f; // a barra enche na entrada
         bossFilling = true;
@@ -833,12 +780,18 @@ public class GameUI : MonoBehaviour
     private void BuildBanner()
     {
         RectTransform r = Rect("Faixa", transform, new Vector2(0, 0.5f), new Vector2(1, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -215), new Vector2(0, 190));
-        AddImage(r.gameObject, new Color(0.02f, 0.01f, 0.04f, 0.62f));
+        AddImage(r.gameObject, UiKit.Alpha(UiKit.Wood, 0.7f));
+        foreach (float y in new[] { 1f, 0f })
+        {
+            RectTransform line = Rect("Linha", r, new Vector2(0, y), new Vector2(1, y), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(0, 3));
+            UiKit.Fill(line, UiKit.Gold);
+        }
+        UiKit.Diamond(r, new Vector2(0, 95), 40);
         bannerGroup = r.gameObject.AddComponent<CanvasGroup>();
         bannerGroup.alpha = 0f;
         bannerGroup.blocksRaycasts = false;
         bannerTitle = Label("Titulo", r, "", 76, TextAlignmentOptions.Center);
-        bannerTitle.color = Highlight;
+        bannerTitle.color = UiKit.Gold2;
         bannerTitle.enableWordWrapping = false;
         Place(bannerTitle.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, 26), new Vector2(1700, 100));
         bannerText = Label("Texto", r, "", 32, TextAlignmentOptions.Center);
@@ -846,58 +799,59 @@ public class GameUI : MonoBehaviour
     }
 
     // =====================================================================
-    // Painel de missões (canto superior direito)
+    // Objetivo novo: faixa em cima, só quando ele muda (a lista completa fica no menu, aba Missões)
     // =====================================================================
-    private const float QuestWidth = 590f;
+    private TextMeshProUGUI questLabel;
+    private float questShow;
 
     private void BuildQuestPanel()
     {
-        questPanel = Rect("Missoes", transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-28, -28), new Vector2(QuestWidth, 90));
-        AddImage(questPanel.gameObject, new Color(0.03f, 0.02f, 0.06f, 0.58f));
+        questPanel = Rect("ObjetivoNovo", transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0, -210), new Vector2(900, 98));
+        AddImage(questPanel.gameObject, UiKit.Alpha(UiKit.Wood, 0.72f));
         questGroup = questPanel.gameObject.AddComponent<CanvasGroup>();
         questGroup.alpha = 0f;
         questGroup.blocksRaycasts = false;
-        questIcon = Rect("Icone", questPanel, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0.5f, 0.5f), new Vector2(42, -42), new Vector2(50, 50));
-        Image icon = AddImage(questIcon.gameObject, Color.white);
-        icon.sprite = Resources.Load<Sprite>("Sprites/Hud/QuestIcon");
-        icon.preserveAspect = true;
-        questMain = Label("Objetivo", questPanel, "", 27, TextAlignmentOptions.TopLeft);
-        questSide = Label("Extras", questPanel, "", 21, TextAlignmentOptions.TopLeft);
-        questSide.color = new Color(0.78f, 0.84f, 0.95f);
+        UiKit.Place(UiKit.Rect("LinhaCima", questPanel), Vector2.zero, new Vector2(0, 2), new Vector2(0.5f, 1f)).anchorMin = new Vector2(0, 1);
+        RectTransform lt = questPanel.Find("LinhaCima") as RectTransform;
+        lt.anchorMax = new Vector2(1, 1);
+        UiKit.Fill(lt, UiKit.Gold);
+        RectTransform lb = UiKit.Place(UiKit.Rect("LinhaBaixo", questPanel), Vector2.zero, new Vector2(0, 2), new Vector2(0.5f, 0f));
+        lb.anchorMin = new Vector2(0, 0); lb.anchorMax = new Vector2(1, 0);
+        UiKit.Fill(lb, UiKit.Gold);
+        Image d = UiKit.Diamond(questPanel, new Vector2(0, 49), 34);
+        questIcon = d.rectTransform;
+        questLabel = Label("Rotulo", questPanel, "NOVO OBJETIVO", 22, TextAlignmentOptions.Center);
+        questLabel.color = UiKit.Gold;
+        Place(questLabel.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, 22), new Vector2(880, 30));
+        questMain = Label("Objetivo", questPanel, "", 36, TextAlignmentOptions.Center);
+        questMain.color = UiKit.Cream;
+        Place(questMain.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, -16), new Vector2(1600, 46));
+        questMain.enableWordWrapping = false;
+        questSide = questMain;
     }
 
     private void LayoutQuestPanel(string objective, string side)
     {
-        const float left = 82f, pad = 18f, textWidth = QuestWidth - left - 22f;
         questMain.text = objective;
-        questSide.text = side;
-        bool hasSide = !string.IsNullOrEmpty(side);
-        float main = string.IsNullOrEmpty(objective) ? 0f : questMain.GetPreferredValues(objective, textWidth, 0f).y;
-        float extra = hasSide ? questSide.GetPreferredValues(side, textWidth, 0f).y : 0f;
-        RectTransform m = questMain.rectTransform, s = questSide.rectTransform;
-        m.anchorMin = m.anchorMax = m.pivot = s.anchorMin = s.anchorMax = s.pivot = new Vector2(0, 1);
-        m.anchoredPosition = new Vector2(left, -pad);
-        m.sizeDelta = new Vector2(textWidth, main);
-        s.anchoredPosition = new Vector2(left, -pad - main - (main > 0f ? 10f : 0f));
-        s.sizeDelta = new Vector2(textWidth, extra);
-        questPanel.sizeDelta = new Vector2(QuestWidth, Mathf.Max(84f, pad * 2f + main + (hasSide ? extra + 10f : 0f)));
-        questPanel.gameObject.SetActive(main + extra > 0f);
+        float w = questMain.GetPreferredValues(objective).x;
+        questPanel.sizeDelta = new Vector2(Mathf.Max(760f, w + 160f), 98f);
     }
 
     private void UpdateQuestPanel(bool hidden)
     {
         float dt = Time.unscaledDeltaTime;
-        bool show = objectiveVisible && !hidden && !IsWalletOpen && Time.timeScale != 0f;
-        questGroup.alpha = Mathf.MoveTowards(questGroup.alpha, show ? 1f : 0f, dt * 5f);
-        questPulse = Mathf.Max(0f, questPulse - dt * 0.9f);
-        // Objetivo novo: o painel dá um pulo e o texto brilha
-        float pop = questPulse > 0f ? Mathf.Sin(questPulse * Mathf.PI) : 0f;
-        questPanel.localScale = Vector3.one * (1f + pop * 0.06f);
-        questIcon.localScale = Vector3.one * (1f + pop * 0.5f);
-        questMain.color = Color.Lerp(Color.white, Highlight, questPulse);
+        if (questPulse > 0f) { questShow = 4.5f; questPulse = 0f; }
+        questShow = Mathf.Max(0f, questShow - (hidden || IsWalletOpen ? 0f : dt));
+        bool show = objectiveVisible && !hidden && !IsWalletOpen && Time.timeScale != 0f && questShow > 0f;
+        questGroup.alpha = Mathf.MoveTowards(questGroup.alpha, show ? 1f : 0f, dt * 4f);
+        float pop = questShow > 4.1f ? (questShow - 4.1f) / 0.4f : 0f;
+        questPanel.localScale = Vector3.one * (1f + pop * 0.05f);
     }
 
-    /// <summary>Fundo mais escuro atrás do texto das conversas (a moldura da cena é quase transparente).</summary>
+    /// <summary>
+    /// Caixas de conversa da cena no estilo novo: fundo de madeira com moldura dourada no lugar do
+    /// desenho antigo e o nome numa placa vermelha encaixada na borda de cima.
+    /// </summary>
     private void DarkenDialogueBox()
     {
         if (sceneNpcContainer == null) return;
@@ -905,18 +859,44 @@ public class GameUI : MonoBehaviour
         Transform playerBox = canvas != null ? canvas.Find("PlayerContainer") : null;
         foreach (Transform box in new[] { sceneNpcContainer.transform, playerBox })
         {
-            if (box == null || box.Find("Escuro") != null) continue;
+            if (box == null || box.Find("Caixa") != null) continue;
             // A caixa visível é só a parte opaca do sprite (o quadro dele tem muita margem transparente)
-            Image frame = box.GetComponent<Image>();
-            if (frame == null || frame.sprite == null) continue;
-            Vector4 pad = UnityEngine.Sprites.DataUtility.GetPadding(frame.sprite);
-            Vector2 size = frame.sprite.rect.size;
-            const float border = 3f; // espessura da moldura, em pixels do sprite
-            Vector2 min = new Vector2((pad.x + border) / size.x, (pad.y + border) / size.y);
-            Vector2 max = new Vector2(1f - (pad.z + border) / size.x, 1f - (pad.w + border) / size.y);
-            RectTransform back = Rect("Escuro", box, min, max, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
-            AddImage(back.gameObject, new Color(0.03f, 0.02f, 0.06f, 0.6f));
-            back.SetAsFirstSibling();
+            Image old = box.GetComponent<Image>();
+            if (old == null || old.sprite == null) continue;
+            Vector4 pad = UnityEngine.Sprites.DataUtility.GetPadding(old.sprite);
+            Vector2 size = old.sprite.rect.size;
+            Vector2 min = new Vector2(pad.x / size.x, pad.y / size.y);
+            Vector2 max = new Vector2(1f - pad.z / size.x, 1f - pad.w / size.y);
+            old.enabled = false;
+            RectTransform panel = Rect("Caixa", box, min, max, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            panel.SetAsFirstSibling();
+            UiKit.Background(panel, UiKit.Alpha(UiKit.Wood, 0.9f));
+            UiKit.Frame(panel, UiKit.Gold);
+            // Placa do nome em cima, à esquerda
+            Transform name = box.Find("Name");
+            if (name != null)
+            {
+                RectTransform plate = Rect("Placa", box, min, min, new Vector2(0f, 0.5f), Vector2.zero, new Vector2(320, 76));
+                plate.anchorMin = plate.anchorMax = new Vector2(min.x, max.y);
+                plate.anchoredPosition = new Vector2(50, 0);
+                UiKit.Background(plate, UiKit.Red);
+                UiKit.Frame(plate, UiKit.Gold);
+                name.SetParent(plate, false);
+                RectTransform nr = name as RectTransform;
+                nr.anchorMin = Vector2.zero; nr.anchorMax = Vector2.one;
+                nr.offsetMin = new Vector2(12, 0); nr.offsetMax = new Vector2(-12, 0);
+                TMP_Text nt = name.GetComponent<TMP_Text>();
+                if (nt != null)
+                {
+                    nt.alignment = TextAlignmentOptions.Center;
+                    nt.color = UiKit.Gold2;
+                    nt.enableAutoSizing = true;
+                    nt.fontSizeMin = 20;
+                    nt.fontSizeMax = 38;
+                }
+            }
+            foreach (TMP_Text text in box.GetComponentsInChildren<TMP_Text>(true))
+                if (text.name == "NpcText" || text.name == "PlayerText") text.color = UiKit.Cream;
         }
     }
 
@@ -998,172 +978,10 @@ public class GameUI : MonoBehaviour
         lastObjective = null;
         endingGroup.alpha = 0;
         endingGroup.gameObject.SetActive(false);
-        if (walletRoot != null) walletRoot.SetActive(false);
+        GameMenu.Hide();
         if (tutorialRoot != null) tutorialRoot.SetActive(false);
         if (!Loader.IsLoading) fadeGroup.alpha = 0f; // a troca de cena clareia a tela sozinha
-        walletPlayerInput = null;
         Time.timeScale = 1f;
-    }
-
-    // =====================================================================
-    // Carteira
-    // =====================================================================
-    private void UpdateWallet()
-    {
-        if (!IsWalletOpen)
-        {
-            if (WalletTogglePressed() && CanOpenWallet()) OpenWallet();
-            return;
-        }
-
-        if (WalletTogglePressed() || CancelPressed()) { CloseWallet(); return; }
-
-        int turn = PageInput();
-        if (turn != 0)
-        {
-            walletTab = (walletTab + turn + WalletTabs.Length) % WalletTabs.Length;
-            RefreshWallet();
-            if (ProgressionAssets.Instance != null) PlayUiSound(ProgressionAssets.Instance.uiMoveSound, 0.4f);
-        }
-
-        Vector2 nav = walletTab == 0 ? NavInput() : Vector2.zero;
-        navCooldown -= Time.unscaledDeltaTime;
-        if (nav != Vector2.zero && navCooldown <= 0f)
-        {
-            int col = walletIndex % WalletColumns, row = walletIndex / WalletColumns;
-            int rows = Mathf.CeilToInt(KeyItems.Order.Length / (float)WalletColumns);
-            if (nav.x > 0) col = (col + 1) % WalletColumns;
-            if (nav.x < 0) col = (col - 1 + WalletColumns) % WalletColumns;
-            if (nav.y > 0) row = (row - 1 + rows) % rows;
-            if (nav.y < 0) row = (row + 1) % rows;
-            walletIndex = Mathf.Clamp(row * WalletColumns + col, 0, KeyItems.Order.Length - 1);
-            navCooldown = 0.18f;
-            RefreshWallet();
-            ProgressionAssets assets = ProgressionAssets.Instance;
-            if (assets != null) PlayUiSound(assets.uiMoveSound, 0.4f);
-        }
-        else if (nav == Vector2.zero) navCooldown = 0f;
-    }
-
-    private bool CanOpenWallet()
-    {
-        if (!objectiveVisible) return false;          // menus / loading
-        if (dialogueOpen || IsTutorialOpen || ItemCutscene.IsPlaying || NPCDialogue.AnyInConversation || Loader.IsLoading) return false;
-        if (Time.timeScale < 0.99f) return false;     // pausa, câmera lenta
-        if (letterTop.sizeDelta.y > 1f) return false; // cutscene
-        return true;
-    }
-
-    /// <summary>Abre a Carteira (também usado pelo teste automatizado).</summary>
-    public void OpenWallet()
-    {
-        walletPrevTimeScale = Time.timeScale;
-        Time.timeScale = 0f;
-        walletPlayerInput = FindPlayerInput();
-        if (walletPlayerInput != null) walletPlayerInput.DisablePlayerAction();
-        walletRoot.SetActive(true);
-        RefreshWallet();
-        ProgressionAssets assets = ProgressionAssets.Instance;
-        if (assets != null) PlayUiSound(assets.walletOpenSound, 0.6f);
-    }
-
-    public void CloseWallet()
-    {
-        walletRoot.SetActive(false);
-        Time.timeScale = walletPrevTimeScale == 0f ? 1f : walletPrevTimeScale;
-        if (walletPlayerInput != null) walletPlayerInput.EnablePlayerAction();
-        walletPlayerInput = null;
-        ProgressionAssets assets = ProgressionAssets.Instance;
-        if (assets != null) PlayUiSound(assets.walletCloseSound, 0.6f);
-    }
-
-    private static int PageInput()
-    {
-        Keyboard k = Keyboard.current;
-        if (k != null && k.qKey.wasPressedThisFrame) return -1;
-        if (k != null && k.eKey.wasPressedThisFrame) return 1;
-        Gamepad g = Gamepad.current;
-        if (g != null && g.leftShoulder.wasPressedThisFrame) return -1;
-        if (g != null && g.rightShoulder.wasPressedThisFrame) return 1;
-        return 0;
-    }
-
-    private void RefreshWalletTabs()
-    {
-        string tabs = "";
-        for (int i = 0; i < WalletTabs.Length; i++)
-            tabs += (i > 0 ? "     " : "") + (i == walletTab ? $"<color=#FFD95A>{WalletTabs[i]}</color>" : $"<color=#ffffff88>{WalletTabs[i]}</color>");
-        walletTitle.text = tabs;
-        bool items = walletTab == 0;
-        foreach (Image s in walletSlots) s.gameObject.SetActive(items);
-        walletName.gameObject.SetActive(items);
-        walletText.gameObject.SetActive(items);
-        walletStats.gameObject.SetActive(items);
-        walletPage.gameObject.SetActive(!items);
-
-        ProgressData d = GameProgress.Data;
-        GameObject player = GameObject.FindGameObjectWithTag("Player");
-        PlayerLife life = player != null ? player.GetComponent<PlayerLife>() : null;
-        PlayerStamina stamina = player != null ? player.GetComponent<PlayerStamina>() : null;
-        string stats = $"Dano da espada: {Sword.BaseDamage}";
-        if (life != null) stats = $"Vida: {life.CurrentHealth}/{life.MaxHealth}     " + stats;
-        if (stamina != null) stats += $"     Fôlego: {stamina.MaxStamina}";
-        if (d.hasCoffee) stats += $"     Café: {d.coffeeCharges}/{GameProgress.CoffeeMaxCharges}";
-        if (d.orbsOwned > 0) stats += $"     Orbes: {d.orbCharges}/{d.orbsOwned}";
-        walletStats.text = stats;
-
-        if (walletTab == 1)
-        {
-            string side = GameProgress.SideInfo();
-            walletPage.text = "<color=#FFD95A>Objetivo</color>\n" + GameProgress.MainObjective() +
-                              "\n\n<color=#FFD95A>Extras</color>\n" + (string.IsNullOrEmpty(side) ? "Nenhuma missão extra em andamento." : side);
-        }
-        else if (walletTab == 2)
-        {
-            walletPage.text = GamepadSupport.Prompt(
-                "W A S D: andar     Shift: correr     Espaço: esquivar\nClique: atacar (três golpes seguidos: o último é mais forte)\nE: interagir e conversar     F: beber café\nX: bola de fogo     Q: orbe azul\nTab / I: carteira     Esc: pausa",
-                $"Analógico esquerdo: andar     {GamepadSupport.South}: correr     {GamepadSupport.East}: esquivar\n{GamepadSupport.RightShoulder}: atacar (três golpes seguidos: o último é mais forte)\n{GamepadSupport.West}: interagir e conversar     {GamepadSupport.North}: beber café\n{GamepadSupport.RightTrigger}: bola de fogo     {GamepadSupport.LeftStick}: orbe azul\n{GamepadSupport.SelectButton}: carteira     {GamepadSupport.StartButton}: pausa");
-        }
-    }
-
-    private void RefreshWallet()
-    {
-        RefreshWalletTabs();
-        for (int i = 0; i < KeyItems.Order.Length; i++)
-        {
-            KeyItem item = KeyItems.Order[i];
-            bool has = KeyItems.Has(item);
-            bool delivered = KeyItems.WasDelivered(item);
-            walletIcons[i].sprite = KeyItems.GetSprite(item);
-            walletIcons[i].enabled = walletIcons[i].sprite != null;
-            // Ainda não obtido: silhueta escura (posição fixa, como no inventário do TCC)
-            walletIcons[i].color = has ? Color.white : delivered ? new Color(1, 1, 1, 0.35f) : new Color(0, 0, 0, 0.8f);
-            walletSlots[i].color = i == walletIndex ? Highlight : Color.white;
-        }
-
-        KeyItem sel = KeyItems.Order[walletIndex];
-        KeyItems.Info info = KeyItems.Get(sel);
-        if (KeyItems.Has(sel))
-        {
-            walletName.text = info.name;
-            string extra = sel == KeyItem.Coffee ? $"  (cargas: {GameProgress.Data.coffeeCharges}/{GameProgress.CoffeeMaxCharges})" : "";
-            walletText.text = info.description + "\n<color=#9fe39f>" + info.effect + extra + "</color>";
-        }
-        else if (KeyItems.WasDelivered(sel))
-        {
-            walletName.text = info.name;
-            walletText.text = "Entregue para a Laura.";
-        }
-        else
-        {
-            walletName.text = "???";
-            walletText.text = "<color=#aaaaaa>" + info.whereHint + "</color>";
-        }
-
-        walletHint.text = walletTab != 0 ? GamepadSupport.Prompt("Q / E: página     Tab / Esc: fechar", $"{GamepadSupport.LeftShoulder} / {GamepadSupport.RightShoulder}: página     {GamepadSupport.East}: fechar")
-            : GamepadSupport.UsingGamepad
-            ? $"D-pad: navegar     {GamepadSupport.LeftShoulder} / {GamepadSupport.RightShoulder}: página     {GamepadSupport.East}: fechar"
-            : "Setas / WASD: navegar     Q / E: página     Tab / Esc: fechar";
     }
 
     // =====================================================================
@@ -1172,10 +990,34 @@ public class GameUI : MonoBehaviour
     private void Update()
     {
         UpdateDialogue();
-        UpdateWallet();
+        UpdateMenuToggle();
         UpdateSceneHud();
         UpdateBossBar();
     }
+
+    // =====================================================================
+    // Menu do jogo
+    // =====================================================================
+    private void UpdateMenuToggle()
+    {
+        if (!GameMenu.IsOpen && WalletTogglePressed() && CanOpenMenu()) GameMenu.Open(GameMenu.TabItems);
+    }
+
+    /// <summary>Pode abrir o menu agora? (fora de menus, conversas, cutscenes, pausa e câmera lenta)</summary>
+    public bool CanOpenMenu()
+    {
+        if (!objectiveVisible || GameMenu.IsOpen) return false;
+        if (dialogueOpen || IsTutorialOpen || ItemCutscene.IsPlaying || DirectorIntro.IsPlaying || NPCDialogue.AnyInConversation || Loader.IsLoading) return false;
+        if (Time.timeScale < 0.99f) return false;
+        if (letterTop.sizeDelta.y > 1f) return false;
+        GameObject p = GameObject.FindGameObjectWithTag("Player");
+        PlayerLife life = p != null ? p.GetComponent<PlayerLife>() : null;
+        return life == null || !life.IsDead;
+    }
+
+    /// <summary>Abre o menu do jogo na aba de itens (também usado pelo teste automatizado).</summary>
+    public void OpenWallet() => GameMenu.Open(GameMenu.TabItems);
+    public void CloseWallet() => GameMenu.Close();
 
     private static PlayerInputReader FindPlayerInput()
     {

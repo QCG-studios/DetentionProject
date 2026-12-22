@@ -68,7 +68,7 @@ public class TreasureChest : MonoBehaviour
         if (prompt == null) return;
         bool show = chest != null && chest.CanOpen && !GameUI.IsAnyModalOpen;
         if (prompt.gameObject.activeSelf != show) prompt.gameObject.SetActive(show);
-        if (show) prompt.text = $"[{GamepadSupport.InteractKey}] Abrir";
+        if (show) prompt.text = "Abrir";
     }
 
     private IEnumerator Give()
